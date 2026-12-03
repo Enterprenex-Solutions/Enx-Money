@@ -249,7 +249,14 @@ class ApiClient {
     dynamic lastError;
 
     // Mutating methods generate a consistent idempotency key for all retry attempts
-    final String? idempotencyKey = (method == 'POST' || method == 'PUT' || method == 'PATCH')
+    final bool isExpenseDelete =
+        method == 'DELETE' && endpoint.startsWith('/expenses/');
+
+    final String? idempotencyKey =
+        (method == 'POST' ||
+         method == 'PUT' ||
+         method == 'PATCH' ||
+         isExpenseDelete)
         ? _uuid.v4()
         : null;
 

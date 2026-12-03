@@ -6,7 +6,21 @@ const { authenticateToken } = require('../middleware/auth.middleware');
 const router = express.Router();
 
 router.use(authenticateToken);
-router.use(require('../middleware/idempotency.middleware'));
+const db = require('../config/db.config');
+const legacyIdempotency = require('../middleware/idempotency.middleware');
+
+// MySQL-backed expense operations handle idempotency in the controller.
+router.use((req, res, next) => {
+  if (db.isConnected()) {
+    return next();
+  }
+
+  if (process.env.NODE_ENV === 'test') {
+    return legacyIdempotency(req, res, next);
+  }
+
+  return next();
+});
 
 router.get('/summary', ExpensesController.getExpenseSummary);
 router.get('/categories', ExpensesController.getCategories);

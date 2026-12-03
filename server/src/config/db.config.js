@@ -769,6 +769,66 @@ async function createTables() {
   await pool.query(subscriptionInvoicesTable);
   await pool.query(couponsTable);
 
+  // Persistent financial accounts
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS finance_accounts (
+      id VARCHAR(64) PRIMARY KEY,
+      user_id VARCHAR(64) NOT NULL,
+      mode VARCHAR(20) NOT NULL,
+      balance DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+      status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+      account_data JSON NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+      INDEX idx_fin_account_user_mode (user_id, mode)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      COLLATE=utf8mb4_unicode_ci;
+  `);
+
+  // Persistent financial transaction records
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS finance_transactions (
+      id VARCHAR(64) PRIMARY KEY,
+      user_id VARCHAR(64) NOT NULL,
+      account_id VARCHAR(64) DEFAULT NULL,
+      mode VARCHAR(20) NOT NULL,
+      type VARCHAR(20) NOT NULL,
+      amount DECIMAL(15,2) NOT NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'PAID',
+      transaction_data JSON NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+      INDEX idx_fin_tx_user_mode (user_id, mode),
+      INDEX idx_fin_tx_account (account_id),
+      INDEX idx_fin_tx_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      COLLATE=utf8mb4_unicode_ci;
+  `);
+
+
+  // Durable expense idempotency records
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS finance_idempotency (
+      scope_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+      user_id VARCHAR(64) NOT NULL,
+      request_method VARCHAR(10) NOT NULL,
+      request_path VARCHAR(255) NOT NULL,
+      fingerprint CHAR(64) NOT NULL,
+      claim_token CHAR(36) DEFAULT NULL,
+      status ENUM('IN_PROGRESS', 'COMPLETED') NOT NULL DEFAULT 'IN_PROGRESS',
+      status_code SMALLINT UNSIGNED DEFAULT NULL,
+      response_data JSON DEFAULT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+      INDEX idx_fin_idempotency_user (user_id),
+      INDEX idx_fin_idempotency_created (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      COLLATE=utf8mb4_unicode_ci;
+  `);
+
   console.log('[Database] Schema initialized. No demo users seeded — production mode.');
 }
 
@@ -792,8 +852,41 @@ function isConnected() {
   return pool !== null && !isInMemoryFallback;
 }
 
+async function withTransaction(callback) {
+  if (!isConnected()) {
+    throw new Error('Database pool not connected');
+  }
+
+  const connection = await pool.getConnection();
+  let reusable = true;
+
+  try {
+    await connection.beginTransaction();
+
+    const result = await callback(connection);
+
+    await connection.commit();
+    return result;
+  } catch (error) {
+    try {
+      await connection.rollback();
+    } catch (rollbackError) {
+      reusable = false;
+      console.error('[Database] Rollback failed:', rollbackError.message);
+    }
+    throw error;
+  } finally {
+    if (reusable) {
+      connection.release();
+    } else {
+      connection.destroy();
+    }
+  }
+}
+
 module.exports = {
   initDb,
+  withTransaction,
   query,
   isConnected,
   getPool: () => pool,

@@ -6,6 +6,9 @@
 const crypto = require('crypto');
 const uuidv4 = () => crypto.randomUUID();
 const SmsService = require('../services/sms.service');
+const db = require('../config/db.config');
+const FinanceAccountRepository = require('../repositories/financeAccount.repository');
+
 
 // In-memory data stores
 const _businessProfilesStore = new Map();
@@ -317,6 +320,18 @@ function seedInitialFinanceData() {
 
 seedInitialFinanceData();
 
+function usePersistentAccountStorage() {
+  if (db.isConnected()) {
+    return true;
+  }
+
+  if (process.env.NODE_ENV !== 'test') {
+    throw new Error('Financial account database unavailable');
+  }
+
+  return false;
+}
+
 class FinanceProfileModel {
   /**
    * Get Business Profile for user
@@ -376,6 +391,10 @@ class FinanceProfileModel {
    * Get Accounts for a given mode ('BUSINESS' | 'PERSONAL' | 'ALL')
    */
   static async getAccounts(userId = 1, mode = 'ALL') {
+    if (usePersistentAccountStorage()) {
+      return FinanceAccountRepository.findAll(userId, mode);
+    }
+
     let list = Array.from(_accountsStore.values()).filter(a => a.userId === userId && a.status !== 'INACTIVE');
     if (mode && mode !== 'ALL') {
       list = list.filter(a => a.mode === mode.toUpperCase());
@@ -387,6 +406,10 @@ class FinanceProfileModel {
    * Find account by ID with ownership verification
    */
   static async getAccountById(id, userId = null) {
+    if (usePersistentAccountStorage()) {
+      return FinanceAccountRepository.findById(id, userId);
+    }
+
     const acc = _accountsStore.get(id);
     if (!acc || (userId && String(acc.userId) !== String(userId)) || acc.status === 'INACTIVE') return null;
     return acc;
@@ -428,6 +451,10 @@ class FinanceProfileModel {
       createdAt: new Date().toISOString(),
     };
 
+    if (usePersistentAccountStorage()) {
+      return FinanceAccountRepository.create(newAcc);
+    }
+
     _accountsStore.set(id, newAcc);
     return newAcc;
   }
@@ -435,7 +462,17 @@ class FinanceProfileModel {
   /**
    * Update Account Balance directly (internal ledger use)
    */
-  static async updateAccountBalance(accountId, amountChange) {
+  static async updateAccountBalance(accountId, amountChange, connection = null) {
+    if (usePersistentAccountStorage()) {
+      return FinanceAccountRepository.updateBalance(
+        accountId, amountChange, connection
+      );
+    }
+
+    if (connection) {
+      throw new Error('Database connection unavailable for balance update');
+    }
+
     const acc = _accountsStore.get(accountId);
     if (!acc) throw new Error('Account not found');
     acc.balance = Number((acc.balance + Number(amountChange)).toFixed(2));

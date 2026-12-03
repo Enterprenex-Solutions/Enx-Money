@@ -41,6 +41,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
   String _paymentMode = 'BANK_TRANSFER';
   String _status = 'PAID';
+  String? _taxType;
 
   bool _includeGst = false;
   double _gstRate = 18.0;
@@ -83,6 +84,16 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               (item.gstRate == 0 && (item.taxableAmount ?? 0) > 0))) {
         _includeGst = true;
         _gstRate = item.gstRate!;
+
+        if (item.taxType == 'INTERSTATE' ||
+            item.taxType == 'INTRASTATE') {
+          _taxType = item.taxType;
+        } else if ((item.igst ?? 0) > 0) {
+          _taxType = 'INTERSTATE';
+        } else if ((item.cgst ?? 0) > 0 ||
+                   (item.sgst ?? 0) > 0) {
+          _taxType = 'INTRASTATE';
+        }
       }
     }
 
@@ -171,9 +182,19 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
   void _onSupplierSelected(String? supplierId) {
     setState(() {
+      if (_selectedSupplierId == supplierId) return;
+
       _selectedSupplierId = supplierId;
+
+      // Require tax classification confirmation for a new supplier.
+      _taxType = null;
+      _gstinController.clear();
+
       if (supplierId != null) {
-        final supp = _suppliers.where((s) => s.id == supplierId).firstOrNull;
+        final supp = _suppliers
+            .where((s) => s.id == supplierId)
+            .firstOrNull;
+
         if (supp != null && supp.gstin.isNotEmpty) {
           _gstinController.text = supp.gstin;
           _includeGst = true;
@@ -184,6 +205,17 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
   Future<void> _submitExpense() async {
     if (!_formKey.currentState!.validate() || _isLoading) return;
+
+    if (_includeGst &&
+        _taxType != 'INTRASTATE' &&
+        _taxType != 'INTERSTATE') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please select CGST + SGST or IGST.'),
+        ),
+      );
+      return;
+    }
 
     final rawAmount = double.tryParse(_amountController.text.trim());
     final amt = rawAmount != null && rawAmount.isFinite
@@ -234,13 +266,13 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
           (amt - taxable).toStringAsFixed(2),
         );
 
-        final existingIgst = widget.initialExpense?.igst ?? 0;
-        final isInterState = existingIgst > 0;
+        final isInterState = _taxType == 'INTERSTATE';
 
         final cgst = isInterState
             ? 0.0
             : double.parse((totalGst / 2).toStringAsFixed(2));
 
+        body['taxType'] = _taxType!;
         body['gstRate'] = _gstRate;
         body['gstin'] = _gstinController.text.trim().toUpperCase();
         body['taxableAmount'] = taxable;
@@ -644,6 +676,47 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                             ),
                             const SizedBox(height: 14),
 
+                            // GST Tax Classification
+                            _buildLabel('GST Tax Type', textSecondary),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                ChoiceChip(
+                                  label: const Text('CGST + SGST'),
+                                  selected: _taxType == 'INTRASTATE',
+                                  onSelected: (selected) {
+                                    if (selected) {
+                                      setState(() {
+                                        _taxType = 'INTRASTATE';
+                                      });
+                                    }
+                                  },
+                                ),
+                                ChoiceChip(
+                                  label: const Text('IGST'),
+                                  selected: _taxType == 'INTERSTATE',
+                                  onSelected: (selected) {
+                                    if (selected) {
+                                      setState(() {
+                                        _taxType = 'INTERSTATE';
+                                      });
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Select the GST type shown on the supplier invoice.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+
                             // GST Rate Selector
                             _buildLabel('Applicable GST Rate', textSecondary),
                             Wrap(
@@ -698,6 +771,44 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                                       ),
                                     ],
                                   ),
+                                  if (_taxType != null) ...[
+                                    const Divider(height: 20),
+                                    for (final component in
+                                        _taxType == 'INTERSTATE'
+                                            ? {
+                                                'IGST': _computedGstAmount,
+                                              }.entries
+                                            : {
+                                                'CGST': ((_computedGstAmount * 100).round() / 2).ceil() / 100,
+                                                'SGST': ((_computedGstAmount * 100).round() / 2).floor() / 100,
+                                              }.entries)
+                                      Padding(
+                                        padding: const EdgeInsets.only(bottom: 4),
+                                        child: Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text(
+                                              component.key,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: textSecondary,
+                                              ),
+                                            ),
+                                            Text(
+                                              CurrencyFormatter.format(
+                                                component.value,
+                                              ),
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: textPrimary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+
                                 ],
                               ),
                             ),
