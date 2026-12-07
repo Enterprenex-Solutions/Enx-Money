@@ -522,8 +522,11 @@ app.get(['/statements/:filename', '/api/v1/whatsapp/statement/:filename', '/api/
 try {
   const { createApp: createEwmsApp } = require('./ewms/app');
   const ewmsApp = createEwmsApp();
-  app.use(['/api/v1/ewms', '/ewms/api', '/api/ewms'], ewmsApp);
-  app.use(ewmsApp);
+  // Isolate EWMS APIs from ENX Money authentication routes.
+  app.use(
+    ['/api/v1/ewms', '/ewms/api', '/api/ewms'],
+    ewmsApp
+  );
 } catch (ewmsErr) {
   console.warn('[Server] EWMS API mount notice:', ewmsErr.message);
 }

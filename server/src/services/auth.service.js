@@ -1,3 +1,19 @@
+const KycRecordModel = require('../models/kycRecord.model');
+
+function resolveKycStatus(userId) {
+  const record = KycRecordModel.getRecord(userId);
+
+  const statuses = {
+    VERIFIED: 'VERIFIED',
+    NOT_VERIFIED: 'NOT VERIFIED',
+    IN_PROGRESS: 'IN_PROGRESS',
+    PENDING_REVIEW: 'PENDING_REVIEW',
+    FAILED: 'FAILED',
+  };
+
+  return statuses[record.kycStatus] || 'NOT VERIFIED';
+}
+
 const bcrypt = require('bcryptjs');
 const UserModel = require('../models/user.model');
 const OtpModel = require('../models/otp.model');
@@ -93,13 +109,36 @@ class AuthService {
    * Send OTP to user's email or mobile for registration/login
    */
   static async sendOtp({ email, phone, purpose = 'AUTH' }) {
+    purpose = String(purpose).trim().toUpperCase();
+
+    if (!['AUTH', 'REGISTRATION'].includes(purpose)) {
+      const error = new Error('Invalid authentication OTP purpose.');
+      error.statusCode = 400;
+      error.code = 'INVALID_OTP_PURPOSE';
+      throw error;
+    }
+
     const normalizedEmail = email ? email.toLowerCase().trim() : null;
     const formattedPhone = phone ? SmsService.formatToE164(phone) : null;
+    if (normalizedEmail && formattedPhone) {
+      const error = new Error('Request email and mobile OTP separately.');
+      error.statusCode = 400;
+      error.code = 'AMBIGUOUS_OTP_IDENTIFIER';
+      throw error;
+    }
+
     const identifier = normalizedEmail || formattedPhone;
 
     if (!identifier) {
       const error = new Error('Either email or phone number is required.');
       error.statusCode = 400;
+      throw error;
+    }
+
+    if (phone && !SmsService.isValidE164(formattedPhone)) {
+      const error = new Error('Invalid mobile phone number.');
+      error.statusCode = 400;
+      error.code = 'INVALID_PHONE_NUMBER';
       throw error;
     }
 
@@ -119,35 +158,37 @@ class AuthService {
     }
 
     // 2. Generate and store new hashed OTP
-    const { rawOtp, expiryMinutes } = await OtpService.createAndStoreOtp(identifier, purpose);
+    const { otpId, rawOtp, expiryMinutes } = await OtpService.createAndStoreOtp(identifier, purpose);
 
-    // 3. Dispatch Email and/or SMS
-    let emailDispatched = false;
-    let smsDispatched = false;
+    // 3. Await provider responses before reporting success
+    const [emailDispatched, smsDispatched] = await Promise.all([
+      normalizedEmail
+        ? Promise.resolve().then(() => EmailService.sendOtpEmail({
+            email: normalizedEmail,
+            otp: rawOtp,
+            expiryMinutes,
+            purpose,
+          })).then(result => Boolean(result?.messageId))
+            .catch(() => false)
+        : Promise.resolve(false),
 
-    if (normalizedEmail) {
-      emailDispatched = true;
-      EmailService.sendOtpEmail({
-        email: normalizedEmail,
-        otp: rawOtp,
-        expiryMinutes,
-        purpose,
-      }).then(() => {
-        console.log(`[Mailer] Successfully dispatched OTP email to ${normalizedEmail}`);
-      }).catch((err) => {
-        console.warn(`[Mailer Warning] Dispatch failed for ${normalizedEmail} (${err.message}).`);
-      });
-    }
+      formattedPhone
+        ? Promise.resolve().then(() => SmsService.sendOtpSms({
+            phone: formattedPhone,
+            otp: rawOtp,
+            expiryMinutes,
+          })).then(result => result?.success === true)
+            .catch(() => false)
+        : Promise.resolve(false),
+    ]);
 
-    if (formattedPhone) {
-      smsDispatched = true;
-      SmsService.sendOtpSms({
-        phone: formattedPhone,
-        otp: rawOtp,
-        expiryMinutes,
-      }).catch((err) => {
-        console.warn(`[SMS Warning] Dispatch failed for ${formattedPhone} (${err.message}).`);
-      });
+    if (!emailDispatched && !smsDispatched) {
+      await OtpModel.markAsUsed(otpId);
+
+      const error = new Error('Verification code could not be sent. Please try again later.');
+      error.statusCode = 503;
+      error.code = 'OTP_DELIVERY_FAILED';
+      throw error;
     }
 
     let successMessage = 'Verification code generated.';
@@ -168,7 +209,7 @@ class AuthService {
       emailDispatched,
       smsDispatched,
       expiryMinutes,
-      cooldownSeconds: 60,
+      cooldownSeconds: config.OTP.RESEND_COOLDOWN_SECONDS,
     };
 
     return responseData;
@@ -187,146 +228,94 @@ class AuthService {
   /**
    * Register a new user and business, then dispatch email OTP
    */
-  static async register({ name, businessName, email, phone, password, consentGiven = false, isAdult = true }) {
+  static async register({
+    name, businessName, email, phone, password,
+    consentGiven = false, isAdult = null,
+    emailVerificationProof, mobileVerificationProof,
+  }) {
     const normalizedEmail = email ? email.toLowerCase().trim() : '';
     const normalizedPhone = phone ? SmsService.formatToE164(phone) : null;
 
-    // 1. Check if email is already fully registered with password credentials
-    const existingUser = normalizedEmail ? await UserModel.findByEmail(normalizedEmail) : null;
-    if (existingUser && (existingUser.password_hash || existingUser.passwordHash) && existingUser.status !== 'DELETED') {
-      const error = new Error('This account is already registered.');
-      error.statusCode = 409;
-      error.code = 'ALREADY_REGISTERED';
-      error.field = 'email';
-      error.matchedEmail = true;
-      error.isRegistered = true;
+    // Require independent proof of ownership for both identifiers.
+    if (
+      !normalizedEmail ||
+      !SmsService.isValidE164(normalizedPhone) ||
+      !emailVerificationProof ||
+      !mobileVerificationProof
+    ) {
+      const error = new Error('Email and mobile verification are required.');
+      error.statusCode = 400;
+      error.code = 'VERIFICATION_REQUIRED';
       throw error;
     }
 
-    // 2. Check if mobile number is already registered under another account
-    if (normalizedPhone) {
-      let existingPhoneUser = await UserModel.findByPhone(normalizedPhone);
-      if (existingPhoneUser && (existingPhoneUser.id === 1 || existingPhoneUser.email === 'kishore@enterprenex.com')) {
-        await UserModel.updateUserDetails(existingPhoneUser.id, { phone: '+919000000001' });
-        existingPhoneUser = null;
-      }
-      if (
-        existingPhoneUser &&
-        existingPhoneUser.status !== 'DELETED' &&
-        existingPhoneUser.email?.toLowerCase() !== normalizedEmail &&
-        (existingPhoneUser.password_hash || existingPhoneUser.passwordHash || existingPhoneUser.is_mobile_verified || existingPhoneUser.isMobileVerified)
-      ) {
-        const error = new Error('This account is already registered.');
-        error.statusCode = 409;
-        error.code = 'ALREADY_REGISTERED';
-        error.field = 'phone';
-        error.matchedPhone = true;
-        error.isRegistered = true;
-        throw error;
-      }
+    let emailProof;
+    let mobileProof;
+
+    try {
+      emailProof = TokenService.verifyRegistrationProof(
+        emailVerificationProof, normalizedEmail, 'email'
+      );
+
+      mobileProof = TokenService.verifyRegistrationProof(
+        mobileVerificationProof, normalizedPhone, 'mobile'
+      );
+    } catch (_) {
+      const error = new Error('Invalid or expired registration verification proof.');
+      error.statusCode = 400;
+      error.code = 'INVALID_VERIFICATION_PROOF';
+      throw error;
     }
 
-    const isAlreadyVerified = existingUser && (existingUser.is_email_verified || existingUser.isEmailVerified);
+    if (consentGiven !== true) {
+      const error = new Error('Terms and Privacy Policy consent is required.');
+      error.statusCode = 400;
+      error.code = 'CONSENT_REQUIRED';
+      throw error;
+    }
 
     const passwordHash = await bcrypt.hash(password, 10);
 
-    let user;
-    if (existingUser) {
-      user = await UserModel.updateUserDetails(existingUser.id, {
-        name: name ? name.trim() : existingUser.name,
-        phone: normalizedPhone || existingUser.phone,
-        passwordHash,
-      });
-      user = (await UserModel.findById(existingUser.id)) || user;
-    } else {
-      user = await UserModel.create({
-        email: normalizedEmail,
-        name: name ? name.trim() : normalizedEmail.split('@')[0],
-        phone: normalizedPhone,
-        passwordHash,
-        isEmailVerified: false,
-        consentGiven,
-        isAdult,
-      });
-    }
+    const user = await UserModel.createVerifiedAccount({
+      email: normalizedEmail,
+      phone: normalizedPhone,
+      name: name.trim(),
+      passwordHash,
+      emailProof,
+      mobileProof,
+      consentGiven,
+      isAdult,
+    });
 
-    // Store Business
-    const bId = `biz_${Date.now()}`;
     const business = {
-      id: bId,
+      id: `biz_${Date.now()}`,
       userId: user.id,
-      businessName: (businessName || `${name || 'My'}'s Enterprises`).trim(),
+      businessName: (businessName || `${name}'s Enterprises`).trim(),
       createdAt: new Date().toISOString(),
     };
+
     _businessStore.set(user.id, business);
 
-    // If already verified from earlier step, return authenticated session immediately
-    if (isAlreadyVerified) {
-      const accessToken = TokenService.signAccessToken(user);
-      return {
-        userId: user.id,
-        email: normalizedEmail,
-        businessName: business.businessName,
-        user: {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          phone: user.phone,
-          status: user.status || 'ACTIVE',
-          isEmailVerified: true,
-          kycTier: 'VERIFIED',
-          kycStatus: 'VERIFIED',
-        },
-        accessToken,
-        message: 'Account registered and verified successfully.',
-        requiresOtpVerification: false,
-      };
-    }
-
-    // Dispatch 6-digit OTP to email with graceful cooldown handling
-    let otpResult = { expiryMinutes: config.OTP.EXPIRY_MINUTES, cooldownSeconds: 60 };
-    try {
-      otpResult = await this.sendOtp({ email: normalizedEmail, purpose: 'AUTH' });
-    } catch (err) {
-      if (err.code === 'COOLDOWN_ACTIVE') {
-        otpResult = {
-          expiryMinutes: config.OTP.EXPIRY_MINUTES,
-          cooldownSeconds: err.remainingSeconds || 60,
-        };
-      } else {
-        throw err;
-      }
-    }
-
-    // Generate JWT access token
-    const tokenPayload = {
-      sub: user.id,
-      email: user.email,
-      name: user.name,
-      status: user.status || 'active',
-      isEmailVerified: false,
-    };
-    const accessToken = TokenService.generateAccessToken(tokenPayload);
+    const accessToken = TokenService.signAccessToken(user);
 
     return {
       userId: user.id,
-      email: normalizedEmail,
+      email: user.email,
       businessName: business.businessName,
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
         phone: user.phone,
-        status: user.status || 'active',
-        isEmailVerified: false,
+        status: user.status,
+        isEmailVerified: true,
+        isMobileVerified: true,
         kycTier: 'NOT VERIFIED',
         kycStatus: 'NOT VERIFIED',
       },
       accessToken,
-      message: 'Account created! Please verify your email with the 6-digit OTP.',
-      requiresOtpVerification: true,
-      expiryMinutes: otpResult.expiryMinutes,
-      cooldownSeconds: otpResult.cooldownSeconds || 60,
+      message: 'Account registered successfully.',
+      requiresOtpVerification: false,
     };
   }
 
@@ -347,8 +336,31 @@ class AuthService {
     businessName,
     password,
   }) {
+    purpose = String(purpose).trim().toUpperCase();
+
+    if (!['AUTH', 'REGISTRATION'].includes(purpose)) {
+      const error = new Error('Invalid authentication OTP purpose.');
+      error.statusCode = 400;
+      error.code = 'INVALID_OTP_PURPOSE';
+      throw error;
+    }
+
     const normalizedEmail = email ? email.toLowerCase().trim() : null;
     const formattedPhone = phone ? SmsService.formatToE164(phone) : null;
+    if (normalizedEmail && formattedPhone) {
+      const error = new Error('Verify email and mobile OTP separately.');
+      error.statusCode = 400;
+      error.code = 'AMBIGUOUS_OTP_IDENTIFIER';
+      throw error;
+    }
+
+    if (phone && !SmsService.isValidE164(formattedPhone)) {
+      const error = new Error('Invalid mobile phone number.');
+      error.statusCode = 400;
+      error.code = 'INVALID_PHONE_NUMBER';
+      throw error;
+    }
+
     const identifier = normalizedEmail || formattedPhone;
     const resolvedPlatform = platform || devicePlatform || 'android';
 
@@ -358,27 +370,13 @@ class AuthService {
       throw error;
     }
 
-    // 1. Verify OTP code with identifier (supports purpose fallback between REGISTRATION and AUTH)
-    let verifiedIdentifier = identifier;
-    let verification = await OtpService.verifyOtp(identifier, otp, purpose);
-    if (!verification.success && (verification.error === 'NOT_FOUND' || verification.error === 'INVALID_CODE')) {
-      const altPurpose = purpose === 'REGISTRATION' ? 'AUTH' : 'REGISTRATION';
-      const altVerification = await OtpService.verifyOtp(identifier, otp, altPurpose);
-      if (altVerification.success) {
-        verification = altVerification;
-      }
-    }
-    if (!verification.success && formattedPhone && normalizedEmail && identifier === normalizedEmail) {
-      let phoneVerification = await OtpService.verifyOtp(formattedPhone, otp, purpose);
-      if (!phoneVerification.success) {
-        const altPurpose = purpose === 'REGISTRATION' ? 'AUTH' : 'REGISTRATION';
-        phoneVerification = await OtpService.verifyOtp(formattedPhone, otp, altPurpose);
-      }
-      if (phoneVerification.success) {
-        verification = phoneVerification;
-        verifiedIdentifier = formattedPhone;
-      }
-    }
+    // Verify only the requested identifier and OTP purpose.
+    const verifiedIdentifier = identifier;
+    const verification = await OtpService.verifyOtp(
+      verifiedIdentifier,
+      otp,
+      purpose
+    );
 
     if (!verification.success) {
       const error = new Error(verification.message);
@@ -390,69 +388,64 @@ class AuthService {
       throw error;
     }
 
-    // 2. Mark email/phone verified in database and memory, updating user details if provided resolving with the verified identifier not email only
-    let user = verifiedIdentifier === normalizedEmail
-      ? await UserModel.findByEmail(normalizedEmail)
-      : await UserModel.findByPhone(formattedPhone);
-    
-      if (verifiedIdentifier === formattedPhone && normalizedEmail) {
-        const emailUser = await UserModel.findByEmail(normalizedEmail);
-        if (emailUser && (!user || emailUser.id !== user.id)) {
-          const e = new Error('Verification identifier does not match this account');
-          e.statusCode = 400;
-          throw e;
-        }
-      }
+    // Registration OTP proves identifier ownership only.
+    // It must not create an account or issue an access token.
+    if (String(purpose).trim().toUpperCase() === 'REGISTRATION') {
+      const channel = normalizedEmail ? 'email' : 'mobile';
 
-    const passwordHash = password ? await bcrypt.hash(password, 10) : null;
+      return {
+        verified: true,
+        channel,
+        identifier: verifiedIdentifier,
+        verificationProof: TokenService.signRegistrationProof(
+          verifiedIdentifier,
+          channel
+        ),
+        expiresInSeconds: 900,
+        message: 'Verification successful.',
+      };
+    }
+
+    // AUTH OTP is exclusively for existing accounts.
+    let user = normalizedEmail
+      ? await UserModel.findByEmail(normalizedEmail)
+      : await UserModel.findByVerifiedPhone(formattedPhone);
 
     if (!user) {
-      user = await UserModel.create({
-        email: normalizedEmail || `${formattedPhone.replace('+', '')}@enxmoney.local`,
-        name: (name && name.trim()) || (normalizedEmail ? normalizedEmail.split('@')[0] : `User_${formattedPhone.slice(-4)}`),
-        phone: formattedPhone || phone,
-        passwordHash,
-        isEmailVerified: true,
-      });
-    } else {
-      const updateFields = {};
-      if (name && name.trim()) updateFields.name = name.trim();
-      if ((formattedPhone || phone) && !user.phone) updateFields.phone = formattedPhone || phone;
-      const hasExistingPassword = Boolean(user.password_hash || user.passwordHash);
-      if (passwordHash && !hasExistingPassword) {
-        updateFields.passwordHash = passwordHash
-      }
-
-      if (Object.keys(updateFields).length > 0) {
-        await UserModel.updateUserDetails(user.id, updateFields);
-      }
-      if (normalizedEmail) {
-        await UserModel.setEmailVerified(user.id, true);
-      }
-      user = (await UserModel.findById(user.id)) || user;
+      const error = new Error('No eligible registered account found.');
+      error.statusCode = 403;
+      error.code = 'ACCOUNT_NOT_REGISTERED';
+      throw error;
     }
 
+    if (String(user.status).toUpperCase() !== 'ACTIVE') {
+      const error = new Error('Account is not active.');
+      error.statusCode = 403;
+      error.code = 'ACCOUNT_NOT_ACTIVE';
+      throw error;
+    }
+
+    // Login OTP must never create accounts or modify registration details.
     if (normalizedEmail) {
-      user.is_email_verified = true;
-      user.isEmailVerified = true;
-    }
-    if (formattedPhone || user.phone) {
-      user.is_mobile_verified = true;
-      user.isMobileVerified = true;
-    }
-    user.kyc_tier = 'VERIFIED';
-    user.status = 'ACTIVE';
-    await UserModel.updateLastLogin(user.id);
+      await UserModel.setEmailVerified(user.id, true);
+      user = await UserModel.findById(user.id);
 
-    // Store custom business name if provided
-    if (businessName && businessName.trim()) {
-      _businessStore.set(user.id, {
-        id: `biz_${Date.now()}`,
-        userId: user.id,
-        businessName: businessName.trim(),
-        createdAt: new Date().toISOString(),
-      });
+      if (!user ||
+          String(user.status).toUpperCase() !== 'ACTIVE' ||
+          !(user.is_email_verified || user.isEmailVerified)) {
+        const error = new Error('Account verification could not be confirmed.');
+        error.statusCode = 403;
+        throw error;
+      }
     }
+
+    user.isEmailVerified = Boolean(
+      user.is_email_verified || user.isEmailVerified
+    );
+
+    user.isMobileVerified = Boolean(user.is_mobile_verified);
+
+    await UserModel.updateLastLogin(user.id);
 
     // Multi-Device Permission Check
     if (deviceId) {
@@ -529,10 +522,10 @@ class AuthService {
       businessName: business.businessName,
       phone: user.phone,
       mobileNumber: user.phone,
-      isEmailVerified: true,
+      isEmailVerified: Boolean(user.is_email_verified),
       isMobileVerified: Boolean(user.is_mobile_verified || user.isMobileVerified),
-      kycTier: 'VERIFIED',
-      kycStatus: 'VERIFIED',
+      kycTier: resolveKycStatus(user.id),
+      kycStatus: resolveKycStatus(user.id),
       status: user.status || 'ACTIVE',
       lastLoginAt: user.last_login_at || new Date().toISOString(),
     };
@@ -541,7 +534,7 @@ class AuthService {
       user: sanitizedUser,
       accessToken,
       tokenType: 'Bearer',
-      message: 'Email verified and logged in successfully',
+      message: 'OTP verified and logged in successfully',
     };
   }
 
@@ -550,15 +543,21 @@ class AuthService {
    */
   static async loginWithPassword({ identifier, password, deviceId, deviceName, platform, ipAddress }) {
     const cleanId = (identifier || '').trim();
-    const user = await UserModel.findByIdentifier(cleanId) || await UserModel.findByEmail(cleanId);
+    const isEmail = cleanId.includes('@');
+
+    const user = isEmail
+      ? await UserModel.findByEmail(cleanId.toLowerCase())
+      : await UserModel.findByVerifiedPhone(
+          SmsService.formatToE164(cleanId)
+        );
     if (!user) {
       const error = new Error('Invalid email or password');
       error.statusCode = 401;
       throw error;
     }
 
-    if (user.status === 'DELETED') {
-      const error = new Error('This account has been deleted. Please contact support.');
+    if (String(user.status).toUpperCase() !== 'ACTIVE') {
+      const error = new Error('This account is not active. Please contact support.');
       error.statusCode = 403;
       throw error;
     }
@@ -681,8 +680,8 @@ class AuthService {
       mobileNumber: updatedUser.phone,
       isEmailVerified: isVerified,
       isMobileVerified: Boolean(updatedUser.is_mobile_verified || updatedUser.isMobileVerified),
-      kycTier: isVerified ? 'VERIFIED' : 'NOT VERIFIED',
-      kycStatus: isVerified ? 'VERIFIED' : 'NOT VERIFIED',
+      kycTier: resolveKycStatus(updatedUser.id),
+      kycStatus: resolveKycStatus(updatedUser.id),
       status: updatedUser.status,
       lastLoginAt: updatedUser.last_login_at,
     };
@@ -699,22 +698,72 @@ class AuthService {
    */
   static async forgotPassword({ email, identifier }) {
     const lookup = (identifier || email || '').trim();
-    if (!lookup) {
-      const error = new Error('Email or mobile number is required.');
-      error.statusCode = 400;
-      throw error;
-    }
+    const isEmail = lookup.includes('@');
 
-    const user = await UserModel.findByIdentifier(lookup) || await UserModel.findByEmail(lookup);
-    if (!user) {
-      const error = new Error('No registered account found with this email address or mobile number.');
+    const user = isEmail
+      ? await UserModel.findByEmail(lookup)
+      : await UserModel.findByVerifiedPhone(
+          SmsService.formatToE164(lookup)
+        );
+
+    if (!user || String(user.status).toUpperCase() !== 'ACTIVE') {
+      const error = new Error('No eligible account found.');
       error.statusCode = 404;
       throw error;
     }
 
-    const targetEmail = user.email;
-    const targetPhone = user.phone;
-    return this.sendOtp({ email: targetEmail, phone: targetPhone, purpose: 'RESET_PASSWORD' });
+    if (isEmail && !user.is_email_verified) {
+      const error = new Error('Email verification required.');
+      error.statusCode = 403;
+      throw error;
+    }
+
+    const target = isEmail ? user.email : user.phone;
+
+    const { otpId, rawOtp, expiryMinutes } =
+      await OtpService.createAndStoreOtp(target, 'RESET_PASSWORD');
+
+    let dispatched = false;
+
+    try {
+      if (isEmail) {
+        const result = await EmailService.sendOtpEmail({
+          email: target,
+          otp: rawOtp,
+          expiryMinutes,
+          purpose: 'RESET_PASSWORD',
+        });
+
+        dispatched = Boolean(result?.messageId);
+      } else {
+        const result = await SmsService.sendOtpSms({
+          phone: target,
+          otp: rawOtp,
+          expiryMinutes,
+        });
+
+        dispatched = result?.success === true;
+      }
+    } catch (_) {
+      dispatched = false;
+    }
+
+    if (!dispatched) {
+      await OtpModel.markAsUsed(otpId);
+
+      const error = new Error('Reset code could not be sent.');
+      error.statusCode = 503;
+      error.code = 'OTP_DELIVERY_FAILED';
+      throw error;
+    }
+
+    return {
+      email: isEmail ? target : null,
+      phone: isEmail ? null : target,
+      expiryMinutes,
+      cooldownSeconds: config.OTP.RESEND_COOLDOWN_SECONDS,
+      message: 'Password reset verification code sent.',
+    };
   }
 
   /**
@@ -722,47 +771,51 @@ class AuthService {
    */
   static async verifyResetOtp({ email, identifier, otp }) {
     const lookup = (identifier || email || '').trim();
-    if (!lookup) {
-      const error = new Error('Email or mobile number is required.');
-      error.statusCode = 400;
-      throw error;
-    }
+    const isEmail = lookup.includes('@');
 
-    const user = await UserModel.findByIdentifier(lookup) || await UserModel.findByEmail(lookup);
-    if (!user) {
-      const error = new Error('No registered account found with this email address or mobile number.');
+    const user = isEmail
+      ? await UserModel.findByEmail(lookup)
+      : await UserModel.findByVerifiedPhone(
+          SmsService.formatToE164(lookup)
+        );
+
+    if (!user || String(user.status).toUpperCase() !== 'ACTIVE') {
+      const error = new Error('No eligible account found.');
       error.statusCode = 404;
       throw error;
     }
 
-    const targetEmail = user.email;
-    const targetPhone = user.phone;
-
-    // Verify OTP code: Check targetEmail first, fallback to targetPhone
-    let verification = await OtpService.verifyOtp(targetEmail, otp, 'RESET_PASSWORD');
-    if (!verification.success && targetPhone) {
-      const phoneVerification = await OtpService.verifyOtp(targetPhone, otp, 'RESET_PASSWORD');
-      if (phoneVerification.success) verification = phoneVerification;
+    if (isEmail && !user.is_email_verified) {
+      const error = new Error('Email verification required.');
+      error.statusCode = 403;
+      throw error;
     }
+
+    const target = isEmail ? user.email : user.phone;
+
+    const verification = await OtpService.verifyOtp(
+      target, otp, 'RESET_PASSWORD'
+    );
 
     if (!verification.success) {
       const error = new Error(verification.message);
       error.statusCode = 400;
       error.code = verification.error;
+
       if (verification.remainingAttempts !== undefined) {
         error.remainingAttempts = verification.remainingAttempts;
       }
+
       throw error;
     }
 
-    // Generate temporary 15-minute reset token
     const resetToken = TokenService.signResetToken(user);
 
     return {
       success: true,
       message: 'OTP verified successfully.',
-      email: targetEmail,
-      phone: targetPhone,
+      email: isEmail ? target : null,
+      phone: isEmail ? null : target,
       resetToken,
     };
   }
@@ -778,7 +831,22 @@ class AuthService {
       throw error;
     }
 
-    const user = await UserModel.findByIdentifier(lookup) || await UserModel.findByEmail(lookup);
+    const isEmail = lookup.includes('@');
+
+    const user = isEmail
+      ? await UserModel.findByEmail(lookup)
+      : await UserModel.findByVerifiedPhone(
+          SmsService.formatToE164(lookup)
+        );
+
+    if (user && (
+        String(user.status).toUpperCase() !== 'ACTIVE' ||
+        (isEmail && !user.is_email_verified)
+    )) {
+      const error = new Error('Account is not eligible for password recovery.');
+      error.statusCode = 403;
+      throw error;
+    }
     if (!user) {
       const error = new Error('User not found');
       error.statusCode = 404;
@@ -787,6 +855,8 @@ class AuthService {
 
     const targetEmail = user.email;
     const targetPhone = user.phone;
+
+    let decodedResetToken = null;
 
     // 1. Verify via resetToken OR direct OTP
     if (resetToken) {
@@ -797,38 +867,40 @@ class AuthService {
         const isEmailMatch = tokenEmail && tokenEmail === userEmail;
         const isSubMatch = decoded.sub && String(decoded.sub) === String(user.id);
 
-        if (!isEmailMatch && !isSubMatch) {
+        if (!isEmailMatch || !isSubMatch) {
           const error = new Error('Reset token does not match the account.');
           error.statusCode = 400;
           throw error;
         }
-        // Blacklist resetToken to prevent reuse
-        await TokenService.revokeToken(resetToken, user.id);
+        decodedResetToken = decoded;
       } catch (err) {
         const error = new Error(err.message || 'Invalid or expired reset token');
         error.statusCode = 400;
         throw error;
       }
-    } else if (otp) {
-      let verification = await OtpService.verifyOtp(targetEmail, otp, 'RESET_PASSWORD');
-      if (!verification.success && targetPhone) {
-        const phoneVerification = await OtpService.verifyOtp(targetPhone, otp, 'RESET_PASSWORD');
-        if (phoneVerification.success) verification = phoneVerification;
-      }
-      if (!verification.success) {
-        const error = new Error(verification.message);
-        error.statusCode = 400;
-        throw error;
-      }
     } else {
-      const error = new Error('Either a verified reset token or OTP code is required.');
+      const error = new Error(
+        'Please verify your recovery OTP to obtain a reset token.'
+      );
       error.statusCode = 400;
+      error.code = 'RESET_TOKEN_REQUIRED';
       throw error;
     }
 
     // 2. Hash new password using bcrypt
     const passwordHash = await bcrypt.hash(newPassword, 10);
-    await UserModel.updateUserDetails(user.id, { passwordHash });
+    if (decodedResetToken) {
+      const TokenBlacklistModel = require('../models/tokenBlacklist.model');
+
+      await TokenBlacklistModel.consumeResetTokenAndUpdatePassword({
+        token: resetToken,
+        userId: user.id,
+        email: user.email,
+        expiresAt: new Date(decodedResetToken.exp * 1000),
+        passwordHash,
+        expectedSessionVersion: Number(decodedResetToken.sessionVersion ?? 0),
+      });
+    }
 
     // 3. Invalidate any remaining OTPs for RESET_PASSWORD
     await OtpModel.invalidateAllForEmail(targetEmail, 'RESET_PASSWORD');
@@ -971,8 +1043,8 @@ class AuthService {
       mobileNumber: user.phone,
       isEmailVerified: isVerified,
       isMobileVerified: Boolean(user.is_mobile_verified || user.isMobileVerified),
-      kycTier: isVerified ? 'VERIFIED' : 'NOT VERIFIED',
-      kycStatus: isVerified ? 'VERIFIED' : 'NOT VERIFIED',
+      kycTier: resolveKycStatus(user.id),
+      kycStatus: resolveKycStatus(user.id),
       status: user.status || 'ACTIVE',
       consentGiven: Boolean(user.consentGiven),
       consentTimestamp: user.consentTimestamp || null,
@@ -1037,29 +1109,14 @@ class AuthService {
   /**
    * Submit KYC Verification via tokenized reference (No raw Aadhaar storage)
    */
-  static async submitKyc(userId, { documentType, documentReference, panNumber } = {}) {
-    const user = await UserModel.findById(userId);
-    if (!user || user.status === 'DELETED') {
-      const error = new Error('User not found');
-      error.statusCode = 404;
-      throw error;
-    }
+  static async submitKyc(userId) {
+    const error = new Error(
+      'Legacy KYC verification is disabled. Please use the supported KYC verification flow.'
+    );
 
-    // Tokenized reference only - authoritative status updated
-    await UserModel.setEmailVerified(userId, true);
-    await UserModel.updateUserDetails(userId, {
-      kycTier: 'VERIFIED',
-      kycStatus: 'VERIFIED',
-    });
-
-    return {
-      success: true,
-      status: 'VERIFIED',
-      kycTier: 'VERIFIED',
-      kycStatus: 'VERIFIED',
-      documentType: documentType || 'TOKENIZED_REFERENCE',
-      message: 'KYC verified successfully using tokenized reference verification.',
-    };
+    error.statusCode = 410;
+    error.code = 'LEGACY_KYC_DISABLED';
+    throw error;
   }
 
   /**

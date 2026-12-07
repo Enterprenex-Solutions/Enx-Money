@@ -49,6 +49,7 @@ describe('E2E Business Suite: Customers, Inventory & Invoices', () => {
 
   test('2. Creates products in inventory with stock levels', async () => {
     createdProd = await InventoryModel.createProduct({
+      userId: 'user_test_01',
       sku: `SKU-SILK-${Date.now()}`,
       name: 'Pure Mulberry Silk (10m Roll)',
       category: 'Fabrics',
@@ -96,7 +97,7 @@ describe('E2E Business Suite: Customers, Inventory & Invoices', () => {
     expect(updatedProd.currentStock).toBe(95);
 
     // Verify customer balance updated
-    const updatedCust = await CustomerModel.findById(createdCust.id);
+    const updatedCust = await CustomerModel.findById(createdCust.id, 'user_test_01');
     expect(updatedCust.currentBalance).toBe(2000 + 5900);
   });
 });

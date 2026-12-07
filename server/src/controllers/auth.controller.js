@@ -7,8 +7,17 @@ class AuthController {
    */
   static async register(req, res, next) {
     try {
-      const { name, businessName, email, phone, password, consentGiven, isAdult } = req.body;
-      const result = await AuthService.register({ name, businessName, email, phone, password, consentGiven, isAdult });
+      const {
+        name, businessName, email, phone, password,
+        consentGiven, isAdult,
+        emailVerificationProof, mobileVerificationProof,
+      } = req.body;
+
+      const result = await AuthService.register({
+        name, businessName, email, phone, password,
+        consentGiven, isAdult,
+        emailVerificationProof, mobileVerificationProof,
+      });
       return successResponse(res, {
         statusCode: 201,
         message: result.message,

@@ -6,7 +6,7 @@ class InvoicesController {
   static async getInvoices(req, res) {
     try {
       const { search, status, invoiceType } = req.query;
-      const userId = req.user ? req.user.id : null;
+      const userId = req.user.id;
       const list = await InvoiceModel.findAll({ search, status, invoiceType, userId });
       return res.status(200).json({ success: true, data: list });
     } catch (error) {
@@ -16,7 +16,7 @@ class InvoicesController {
 
   static async getInvoiceById(req, res) {
     try {
-      const invoice = await InvoiceModel.findById(req.params.id);
+      const invoice = await InvoiceModel.findById(req.params.id, req.user.id);
       if (!invoice) return res.status(404).json({ success: false, message: 'Invoice not found' });
       return res.status(200).json({ success: true, data: invoice });
     } catch (error) {
@@ -26,7 +26,7 @@ class InvoicesController {
 
   static async createInvoice(req, res) {
     try {
-      const userId = req.user ? req.user.id : (req.body.userId || (process.env.NODE_ENV === 'test' ? 1 : null));
+      const userId = req.user.id;
       const invoice = await InvoiceModel.create({ ...req.body, userId });
       return res.status(201).json({ success: true, message: 'Invoice generated successfully', data: invoice });
     } catch (error) {
@@ -45,10 +45,10 @@ class InvoicesController {
 
   static async downloadPdf(req, res) {
     try {
-      const invoice = await InvoiceModel.findById(req.params.id);
+      const invoice = await InvoiceModel.findById(req.params.id, req.user.id);
       if (!invoice) return res.status(404).json({ success: false, message: 'Invoice not found' });
 
-      const userId = invoice.userId || (req.user ? req.user.id : 1);
+      const userId = req.user.id;
       const settings = await SettingsModel.getByUserId(userId);
       const businessName = settings?.business?.registeredBusinessName || 'ENX Money Enterprise';
       const gstin = settings?.business?.gstin || '36AAACK1234F1Z5';

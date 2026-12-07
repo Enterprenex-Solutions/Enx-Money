@@ -4,7 +4,7 @@ class InventoryController {
   static async getProducts(req, res) {
     try {
       const { search, category, lowStockOnly } = req.query;
-      const userId = req.user ? req.user.id : null;
+      const userId = req.user.id;
       if (!userId && process.env.NODE_ENV !== 'test') {
         return res.status(200).json({ success: true, data: [] });
       }
@@ -29,7 +29,8 @@ class InventoryController {
     try {
       const { id } = req.params;
       const product = await InventoryModel.findById(id);
-      if (!product) {
+      if (!product ||
+          String(product.userId) !== String(req.user.id)) {
         return res.status(404).json({ success: false, message: 'Product not found' });
       }
       return res.status(200).json({ success: true, data: product });
@@ -68,7 +69,7 @@ class InventoryController {
         return res.status(400).json({ success: false, message: 'Product name is required.' });
       }
 
-      const userId = req.user ? req.user.id : (req.body.userId || (process.env.NODE_ENV === 'test' ? 1 : null));
+      const userId = req.user.id;
       const parsedStock = currentStock ?? current_stock ?? stockQuantity ?? stock_quantity ?? openingStock ?? opening_stock ?? 0;
       const parsedCost = costPrice ?? cost_price ?? 0;
       const parsedSelling = sellingPrice ?? selling_price ?? 0;
@@ -105,7 +106,7 @@ class InventoryController {
   static async updateProduct(req, res) {
     try {
       const { id } = req.params;
-      const userId = req.user?.id || req.user?.userId || null;
+      const userId = req.user.id;
       const updated = await InventoryModel.updateProduct(id, req.body, userId);
       return res.status(200).json({
         success: true,
@@ -121,6 +122,7 @@ class InventoryController {
     try {
       const { productId, quantity, unitCost, supplierId, billNumber, batchNumber, expiryDate, notes } = req.body;
       const result = await InventoryModel.stockIn({
+        userId: req.user.id,
         productId,
         quantity,
         unitCost,
@@ -145,6 +147,7 @@ class InventoryController {
     try {
       const { productId, quantity, invoiceNumber, notes } = req.body;
       const result = await InventoryModel.stockOut({
+        userId: req.user.id,
         productId,
         quantity,
         invoiceNumber,
@@ -165,6 +168,7 @@ class InventoryController {
     try {
       const { productId, adjustmentType, quantity, reason, notes } = req.body;
       const result = await InventoryModel.adjustStock({
+        userId: req.user.id,
         productId,
         adjustmentType,
         quantity,
@@ -185,7 +189,7 @@ class InventoryController {
   static async getLedger(req, res) {
     try {
       const { productId, type } = req.query;
-      const ledger = await InventoryModel.getStockLedger({ productId, type });
+      const ledger = await InventoryModel.getStockLedger({ productId, type, userId: req.user.id });
       return res.status(200).json({
         success: true,
         data: ledger,
@@ -197,7 +201,7 @@ class InventoryController {
 
   static async getSuppliers(req, res) {
     try {
-      const userId = req.user ? req.user.id : (req.query.userId || (process.env.NODE_ENV === 'test' ? 1 : null));
+      const userId = req.user.id;
       const suppliers = await InventoryModel.getSuppliers(userId);
       return res.status(200).json({
         success: true,
@@ -210,7 +214,7 @@ class InventoryController {
 
   static async createSupplier(req, res) {
     try {
-      const userId = req.user ? req.user.id : (req.body.userId || 1);
+      const userId = req.user.id;
       const supplier = await InventoryModel.createSupplier({ ...req.body, userId });
       return res.status(201).json({
         success: true,
@@ -225,7 +229,7 @@ class InventoryController {
   static async updateSupplier(req, res) {
     try {
       const { id } = req.params;
-      const userId = req.user ? req.user.id : (req.body.userId || 1);
+      const userId = req.user.id;
       const supplier = await InventoryModel.updateSupplier(id, req.body, userId);
       return res.status(200).json({
         success: true,
@@ -240,7 +244,7 @@ class InventoryController {
   static async deleteSupplier(req, res) {
     try {
       const { id } = req.params;
-      const userId = req.user ? req.user.id : (req.body.userId || 1);
+      const userId = req.user.id;
       const deleted = await InventoryModel.deleteSupplier(id, userId);
       if (!deleted) {
         return res.status(404).json({ success: false, message: 'Supplier not found' });
@@ -256,7 +260,7 @@ class InventoryController {
 
   static async getPurchaseOrders(req, res) {
     try {
-      const userId = req.user ? req.user.id : null;
+      const userId = req.user.id;
       const pos = await InventoryModel.getPurchaseOrders(userId);
       return res.status(200).json({
         success: true,
@@ -269,7 +273,7 @@ class InventoryController {
 
   static async createPurchaseOrder(req, res) {
     try {
-      const userId = req.user ? req.user.id : (req.body.userId || (process.env.NODE_ENV === 'test' ? 1 : null));
+      const userId = req.user.id;
       const po = await InventoryModel.createPurchaseOrder({ ...req.body, userId });
       return res.status(201).json({
         success: true,
@@ -284,7 +288,7 @@ class InventoryController {
   static async receivePurchaseOrder(req, res) {
     try {
       const { id } = req.params;
-      const po = await InventoryModel.receivePurchaseOrder(id, req.body.receivedQuantities);
+      const po = await InventoryModel.receivePurchaseOrder(id, req.body.receivedQuantities, req.user.id);
       return res.status(200).json({
         success: true,
         message: 'Purchase order goods received and added to stock!',
@@ -298,7 +302,7 @@ class InventoryController {
   static async deleteProduct(req, res) {
     try {
       const { id } = req.params;
-      const userId = req.user?.id || req.user?.userId || null;
+      const userId = req.user.id;
       const result = await InventoryModel.deleteProduct(id, userId);
       if (!result) {
         return res.status(404).json({ success: false, message: 'Product not found or unauthorized' });
@@ -314,7 +318,7 @@ class InventoryController {
 
   static async getSummary(req, res) {
     try {
-      const userId = req.user?.id || req.user?.userId || null;
+      const userId = req.user.id;
       const summary = await InventoryModel.getInventorySummary(userId);
       return res.status(200).json({
         success: true,
@@ -327,7 +331,7 @@ class InventoryController {
 
   static async getValuation(req, res) {
     try {
-      const userId = req.user?.id || req.user?.userId || null;
+      const userId = req.user.id;
       const summary = await InventoryModel.getInventorySummary(userId);
       return res.status(200).json({
         success: true,
