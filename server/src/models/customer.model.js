@@ -198,14 +198,16 @@ class CustomerModel {
     };
   }
 
-  static async findById(id) {
+  static async findById(id, userId) {
     const cust = _customersStore.get(id);
-    if (!cust || cust.isActive === false) return null;
+    if (!userId || !cust || cust.isActive === false ||
+        String(cust.userId) !== String(userId)) return null;
 
     let totalSales = 0;
     let totalPayments = 0;
     for (const e of _ledgerStore.values()) {
-      if (e.customerId === id) {
+      if (e.customerId === id &&
+          String(e.userId) === String(userId)) {
         if (e.entryType === 'GAVE') {
           totalSales += Number(e.amount) || 0;
         } else if (e.entryType === 'GOT') {
@@ -336,9 +338,10 @@ class CustomerModel {
     return newCust;
   }
 
-  static async update(id, data) {
+  static async update(id, data, userId) {
     const cust = _customersStore.get(id);
-    if (!cust || cust.isActive === false) return null;
+    if (!userId || !cust || cust.isActive === false ||
+        String(cust.userId) !== String(userId)) return null;
 
     const updState = data.state !== undefined ? String(data.state).trim() : (cust.state || '');
     const updDistrict = data.district !== undefined ? String(data.district).trim() : (cust.district || '');
@@ -382,9 +385,10 @@ class CustomerModel {
     return updated;
   }
 
-  static async delete(id) {
+  static async delete(id, userId) {
     const cust = _customersStore.get(id);
-    if (!cust) return false;
+    if (!userId || !cust || cust.isActive === false ||
+        String(cust.userId) !== String(userId)) return false;
     cust.isActive = false;
     cust.updatedAt = new Date().toISOString();
     _customersStore.set(id, cust);
@@ -392,10 +396,17 @@ class CustomerModel {
     return true;
   }
 
-  static async getLedger(customerId) {
+  static async getLedger(customerId, userId) {
+    const customer = _customersStore.get(customerId);
+
+    if (!userId || !customer || customer.isActive === false ||
+        String(customer.userId) !== String(userId)) {
+      return [];
+    }
     const list = [];
     for (const e of _ledgerStore.values()) {
-      if (e.customerId === customerId) {
+      if (e.customerId === customerId &&
+          String(e.userId) === String(userId)) {
         list.push({ ...e });
       }
     }
@@ -403,9 +414,12 @@ class CustomerModel {
     return list;
   }
 
-  static async addLedgerEntry({ userId = 1, customerId, entryType, amount, paymentMode = 'CASH', description = '', invoiceNumber = '' }) {
+  static async addLedgerEntry({ userId, customerId, entryType, amount, paymentMode = 'CASH', description = '', invoiceNumber = '' }) {
     const cust = _customersStore.get(customerId);
-    if (!cust) throw new Error('Customer not found');
+    if (!userId || !cust || cust.isActive === false ||
+        String(cust.userId) !== String(userId)) {
+      throw new Error('Customer not found');
+    }
 
     const numAmount = Number(amount);
     if (isNaN(numAmount) || numAmount <= 0) {

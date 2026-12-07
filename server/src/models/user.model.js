@@ -89,6 +89,112 @@ class UserModel {
   /**
    * Create a new user (or reuse existing account if already present)
    */
+  static async createVerifiedAccount({
+    email,
+    phone,
+    name,
+    passwordHash,
+    emailProof,
+    mobileProof,
+    consentGiven = false,
+    isAdult = null,
+  }) {
+    if (!email || !phone || !passwordHash ||
+        !emailProof?.jti || !mobileProof?.jti) {
+      throw new Error('Missing verified account details');
+    }
+
+    if (!db.isConnected()) {
+      const error = new Error('Registration database unavailable');
+      error.statusCode = 503;
+      throw error;
+    }
+
+    const id = generateUuid();
+    const now = new Date();
+    const connection = await db.getPool().getConnection();
+    let reusable = true;
+
+    try {
+      await connection.beginTransaction();
+
+      for (const proof of [emailProof, mobileProof]) {
+        if (!Number.isFinite(proof.exp) ||
+            proof.exp * 1000 <= Date.now()) {
+          const error = new Error('Registration proof expired.');
+          error.statusCode = 400;
+          error.code = 'INVALID_VERIFICATION_PROOF';
+          throw error;
+        }
+
+        try {
+          await connection.execute(
+            `INSERT INTO registration_proof_usage
+             (proof_id, expires_at) VALUES (?, ?)`,
+            [proof.jti, new Date(proof.exp * 1000)]
+          );
+        } catch (err) {
+          if (err.code === 'ER_DUP_ENTRY') {
+            const error = new Error('Verification proof already used.');
+            error.statusCode = 409;
+            error.code = 'VERIFICATION_PROOF_USED';
+            throw error;
+          }
+          throw err;
+        }
+      }
+
+      try {
+        await connection.execute(
+          `INSERT INTO users (
+            id, email, name, phone, password_hash,
+            status, is_email_verified, is_mobile_verified,
+            created_at, updated_at,
+            consent_given, consent_timestamp, is_adult
+          ) VALUES (?, ?, ?, ?, ?, 'ACTIVE', TRUE, TRUE, ?, ?, ?, ?, ?)`,
+          [
+            id, email, name, phone, passwordHash, now, now,
+            consentGiven === true,
+            consentGiven === true ? now : null,
+            typeof isAdult === 'boolean' ? isAdult : null
+          ]
+        );
+      } catch (err) {
+        if (err.code === 'ER_DUP_ENTRY') {
+          const error = new Error('Email or mobile number is already registered.');
+          error.statusCode = 409;
+          error.code = 'ALREADY_REGISTERED';
+          throw error;
+        }
+        throw err;
+      }
+
+      await connection.commit();
+
+      return {
+        id,
+        email,
+        name,
+        phone,
+        status: 'ACTIVE',
+        is_email_verified: true,
+        is_mobile_verified: true,
+        created_at: now,
+        updated_at: now,
+      };
+    } catch (err) {
+      try {
+        await connection.rollback();
+      } catch (_) {
+        reusable = false;
+        connection.destroy();
+      }
+      throw err;
+    } finally {
+      if (reusable) connection.release();
+    }
+  }
+
   static async create({
     email,
     name = null,
@@ -155,7 +261,9 @@ class UserModel {
       status: 'ACTIVE',
       is_email_verified: verified,
       isEmailVerified: verified,
-      kyc_tier: verified ? 'VERIFIED' : 'NOT VERIFIED',
+      is_mobile_verified: false,
+      isMobileVerified: false,
+      kyc_tier: 'NOT VERIFIED',
       last_login_at: now,
       created_at: now,
       updated_at: now,
@@ -209,7 +317,6 @@ class UserModel {
       if (String(user.id) === String(id)) {
         user.is_email_verified = verified;
         user.isEmailVerified = verified;
-        user.kyc_tier = verified ? 'VERIFIED' : 'NOT VERIFIED';
         user.updated_at = now;
         db.inMemoryStore.users.set(email, user);
         if (typeof db.saveResilienceStore === 'function') db.saveResilienceStore();
@@ -222,6 +329,91 @@ class UserModel {
   /**
    * Update full user details (e.g. completing registration after OTP)
    */
+  static async findByVerifiedPhone(phone) {
+    if (!phone || !/^\+[1-9]\d{6,14}$/.test(phone)) {
+      return null;
+    }
+
+    if (db.isConnected()) {
+      const rows = await db.query(
+        `SELECT * FROM users
+         WHERE phone = ?
+           AND is_mobile_verified = TRUE
+           AND status = 'ACTIVE'
+         LIMIT 1`,
+        [phone]
+      );
+
+      return rows[0] || null;
+    }
+
+    if (process.env.NODE_ENV !== 'test') {
+      const error = new Error('Verification database unavailable');
+      error.statusCode = 503;
+      throw error;
+    }
+
+    const matches = [...db.inMemoryStore.users.values()].filter(
+      user => user.phone === phone &&
+        Boolean(user.is_mobile_verified) &&
+        user.status === 'ACTIVE'
+    );
+
+    return matches.length === 1 ? matches[0] : null;
+  }
+
+  static async setMobileVerified(id, verifiedPhone) {
+    if (!verifiedPhone || !/^\+[1-9]\d{6,14}$/.test(verifiedPhone)) {
+      throw new Error('Valid verified mobile number required');
+    }
+
+    const now = new Date();
+
+    if (db.isConnected()) {
+      const result = await db.query(
+        `UPDATE users
+         SET is_mobile_verified = TRUE, updated_at = ?
+         WHERE id = ? AND phone = ? AND status = 'ACTIVE'`,
+        [now, id, verifiedPhone]
+      );
+
+      if (result.affectedRows !== 1) {
+        throw new Error('Mobile verification account mismatch');
+      }
+
+      const updated = await this.findById(id);
+
+      if (updated && updated.email) {
+        db.inMemoryStore.users.set(updated.email.toLowerCase().trim(), updated);
+        if (typeof db.saveResilienceStore === 'function') db.saveResilienceStore();
+      }
+
+      return updated;
+    }
+
+    if (process.env.NODE_ENV !== 'test') {
+      const error = new Error('Verification database unavailable');
+      error.statusCode = 503;
+      throw error;
+    }
+
+    for (const [email, user] of db.inMemoryStore.users.entries()) {
+      if (
+        String(user.id) === String(id) &&
+        user.phone === verifiedPhone &&
+        user.status === 'ACTIVE'
+      ) {
+        user.is_mobile_verified = true;
+        user.isMobileVerified = true;
+        user.updated_at = now;
+        db.inMemoryStore.users.set(email, user);
+        return user;
+      }
+    }
+
+    throw new Error('Mobile verification account mismatch');
+  }
+
   static async updateUserDetails(id, { name, phone, passwordHash, isBiometricEnabled, securityQuestions }) {
     const now = new Date();
     if (db.isConnected()) {
@@ -229,8 +421,17 @@ class UserModel {
       const values = [];
 
       if (name !== undefined) { fields.push('name = ?'); values.push(name); }
-      if (phone !== undefined) { fields.push('phone = ?'); values.push(phone); }
-      if (passwordHash !== undefined) { fields.push('password_hash = ?'); values.push(passwordHash); }
+      if (phone !== undefined) {
+        fields.push('is_mobile_verified = IF(phone <=> ?, is_mobile_verified, FALSE)');
+        values.push(phone);
+        fields.push('phone = ?');
+        values.push(phone);
+      }
+      if (passwordHash !== undefined) {
+        fields.push('password_hash = ?');
+        values.push(passwordHash);
+        fields.push('session_version = session_version + 1');
+      }
       if (isBiometricEnabled !== undefined) { fields.push('is_biometric_enabled = ?'); values.push(Boolean(isBiometricEnabled)); }
       if (securityQuestions !== undefined) {
         fields.push('security_questions = ?');
@@ -241,9 +442,10 @@ class UserModel {
       values.push(now);
       values.push(id);
 
-      try {
-        await db.query(`UPDATE users SET ${fields.join(', ')} WHERE id = ?`, values);
-      } catch (_) {}
+      await db.query(
+        `UPDATE users SET ${fields.join(', ')} WHERE id = ?`,
+        values
+      );
       const updated = await this.findById(id);
       if (updated && updated.email) {
         if (securityQuestions !== undefined) updated.securityQuestions = securityQuestions;
@@ -257,7 +459,13 @@ class UserModel {
     for (const [email, user] of db.inMemoryStore.users.entries()) {
       if (String(user.id) === String(id)) {
         if (name !== undefined) user.name = name;
-        if (phone !== undefined) user.phone = phone;
+        if (phone !== undefined) {
+          if (user.phone !== phone) {
+            user.is_mobile_verified = false;
+            user.isMobileVerified = false;
+          }
+          user.phone = phone;
+        }
         if (passwordHash !== undefined) { user.password_hash = passwordHash; user.passwordHash = passwordHash; }
         if (isBiometricEnabled !== undefined) { user.is_biometric_enabled = Boolean(isBiometricEnabled); user.isBiometricEnabled = Boolean(isBiometricEnabled); }
         if (securityQuestions !== undefined) {
@@ -301,7 +509,7 @@ class UserModel {
   static async updatePhone(id, phone) {
     const now = new Date();
     if (db.isConnected()) {
-      await db.query('UPDATE users SET phone = ?, updated_at = ? WHERE id = ?', [phone, now, id]);
+      await db.query('UPDATE users SET is_mobile_verified = IF(phone <=> ?, is_mobile_verified, FALSE), phone = ?, updated_at = ? WHERE id = ?', [phone, phone, now, id]);
       const updated = await this.findById(id);
       if (updated && updated.email) {
         db.inMemoryStore.users.set(updated.email.toLowerCase().trim(), updated);
@@ -313,6 +521,10 @@ class UserModel {
     // In-memory fallback
     for (const [email, user] of db.inMemoryStore.users.entries()) {
       if (String(user.id) === String(id)) {
+        if (user.phone !== phone) {
+          user.is_mobile_verified = false;
+          user.isMobileVerified = false;
+        }
         user.phone = phone;
         user.updated_at = now;
         db.inMemoryStore.users.set(email, user);

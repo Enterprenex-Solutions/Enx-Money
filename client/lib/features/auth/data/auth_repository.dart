@@ -128,6 +128,9 @@ class AuthRepository {
     required String email,
     required String mobile,
     required String password,
+    required bool consentGiven,
+    String? emailVerificationProof,
+    String? mobileVerificationProof,
   }) async {
     final normalizedEmail = email.trim().toLowerCase();
     final normalizedMobile = mobile.trim();
@@ -144,6 +147,9 @@ class AuthRepository {
           'email': normalizedEmail,
           'phone': normalizedMobile,
           'password': password,
+          'emailVerificationProof': emailVerificationProof,
+          'mobileVerificationProof': mobileVerificationProof,
+          'consentGiven': consentGiven,
           ...devicePayload,
         },
       );
@@ -152,9 +158,13 @@ class AuthRepository {
       final userJson = data['user'] as Map<String, dynamic>;
       final accessToken = data['accessToken'] as String?;
 
-      if (accessToken != null) {
-        _apiClient.setAuthToken(accessToken);
+      if (accessToken == null || accessToken.isEmpty) {
+        throw ApiException(
+          message: 'Registration did not return a valid access token.',
+        );
       }
+
+      _apiClient.setAuthToken(accessToken);
 
       _currentUser = UserModel.fromJson(userJson, token: accessToken);
       _isAuthenticated = true;
@@ -309,21 +319,67 @@ class AuthRepository {
     String purpose = 'AUTH',
   }) async {
     final normalizedEmail = email.trim().toLowerCase();
+    final normalizedPhone = phone?.trim() ?? '';
+    final isMobile = normalizedPhone.isNotEmpty;
+
+    if (isMobile && normalizedEmail.isNotEmpty) {
+      throw ApiException(
+        message: 'Verify email and mobile separately.',
+      );
+    }
+
+    if (!isMobile && normalizedEmail.isEmpty) {
+      throw ApiException(
+        message: 'Email or mobile number is required.',
+      );
+    }
     final body = <String, dynamic>{
-      'email': normalizedEmail,
+      if (isMobile)
+        'phone': normalizedPhone
+      else
+        'email': normalizedEmail,
       'purpose': purpose,
     };
-    if (phone != null && phone.trim().isNotEmpty) {
-      body['phone'] = phone.trim();
-    }
     final response = await _apiClient.post(
       ApiConfig.resendOtp,
       body: body,
     );
-    return response['data'] as Map<String, dynamic>? ?? {'email': normalizedEmail};
+    return response['data'] as Map<String, dynamic>? ?? {if (isMobile) 'phone': normalizedPhone else 'email': normalizedEmail};
   }
 
   /// Verify 6-digit OTP and obtain JWT access token
+  Future<String> verifyRegistrationOtp({
+    required String identifier,
+    required String otp,
+    required bool isEmail,
+  }) async {
+    final response = await _apiClient.post(
+      ApiConfig.verifyOtp,
+      body: {
+        if (isEmail)
+          'email': identifier.trim().toLowerCase()
+        else
+          'phone': identifier.trim(),
+        'otp': otp.trim(),
+        'purpose': 'REGISTRATION',
+      },
+    );
+
+    final data = response['data'] as Map<String, dynamic>;
+    final proof = data['verificationProof'];
+
+    if (data['verified'] != true ||
+        data['channel'] != (isEmail ? 'email' : 'mobile') ||
+        proof is! String ||
+        proof.isEmpty) {
+      throw ApiException(
+        message: 'Invalid registration verification response.',
+      );
+    }
+
+    return proof;
+  }
+
   Future<UserModel> verifyOtp(
     String email,
     String otp, {
@@ -334,16 +390,30 @@ class AuthRepository {
     String? purpose,
   }) async {
     final normalizedEmail = email.trim().toLowerCase();
+    final normalizedPhone = phone?.trim() ?? '';
+    final isMobile = normalizedPhone.isNotEmpty;
+
+    if (isMobile && normalizedEmail.isNotEmpty) {
+      throw ApiException(
+        message: 'Verify email and mobile separately.',
+      );
+    }
+
+    if (!isMobile && normalizedEmail.isEmpty) {
+      throw ApiException(
+        message: 'Email or mobile number is required.',
+      );
+    }
     final cleanOtp = otp.trim();
     final resolvedPurpose = purpose ?? ((password != null && password.isNotEmpty) ? 'REGISTRATION' : 'AUTH');
     final body = <String, dynamic>{
-      'email': normalizedEmail,
+      if (isMobile)
+        'phone': normalizedPhone
+      else
+        'email': normalizedEmail,
       'otp': cleanOtp,
       'purpose': resolvedPurpose,
     };
-    if (phone != null && phone.trim().isNotEmpty) {
-      body['phone'] = phone.trim();
-    }
     if (name != null && name.trim().isNotEmpty) {
       body['name'] = name.trim();
     }
@@ -374,23 +444,23 @@ class AuthRepository {
           deviceName: data['deviceName'] ?? devicePayload['deviceName'] ?? '',
           deviceId: data['deviceId'] ?? devicePayload['deviceId'] ?? '',
           message: response['message'] ?? 'Device approval required from your primary device.',
-          identifier: normalizedEmail,
+          identifier: isMobile ? normalizedPhone : normalizedEmail,
         );
       }
 
-      final userJson = data['user'] is Map<String, dynamic>
-          ? data['user'] as Map<String, dynamic>
-          : <String, dynamic>{
-              'id': 'user_${normalizedEmail.hashCode.abs()}',
-              'name': normalizedEmail.contains('@') ? normalizedEmail.split('@')[0] : 'User',
-              'email': normalizedEmail,
-              'phone': phone ?? '',
-            };
-      final accessToken = data['accessToken'] as String?;
+      final responseUser = data['user'];
+      final accessToken = data['accessToken'];
 
-      if (accessToken != null && accessToken.isNotEmpty) {
-        _apiClient.setAuthToken(accessToken);
+      if (responseUser is! Map<String, dynamic> ||
+          accessToken is! String ||
+          accessToken.isEmpty) {
+        throw ApiException(
+          message: 'Invalid authentication response. Please sign in again.',
+        );
       }
+
+      final userJson = responseUser;
+      _apiClient.setAuthToken(accessToken);
 
       _currentUser = UserModel.fromJson(userJson, token: accessToken);
       _isAuthenticated = true;

@@ -181,6 +181,17 @@ if (process.env.NODE_ENV === 'test') {
   }
 }
 
+
+function normalizeGstRate(value) {
+  if (value === undefined || value === null ||
+      (typeof value === 'string' && value.trim() === '')) {
+    return 18;
+  }
+
+  const rate = Number(value);
+  return Number.isFinite(rate) ? rate : 18;
+}
+
 class InventoryModel {
   /**
    * List Products with Search, Category, and Stock Filters
@@ -258,7 +269,7 @@ class InventoryModel {
       hsnCode: data.hsnCode || '',
       costPrice,
       sellingPrice: Number(data.sellingPrice) || 0,
-      gstRate: Number(data.gstRate) || 18,
+      gstRate: normalizeGstRate(data.gstRate),
       reorderLevel: Number(data.reorderLevel) || 5,
       currentStock,
       barcode: data.barcode || `890${Date.now().toString().slice(-9)}`,
@@ -300,7 +311,7 @@ class InventoryModel {
     const product = await this.findById(id);
     if (!product) throw new Error('Product not found');
 
-    if (userId && product.userId && String(product.userId) !== String(userId)) {
+    if (!userId || String(product.userId) !== String(userId)) {
       throw new Error('Unauthorized to update this product.');
     }
 
@@ -325,7 +336,7 @@ class InventoryModel {
       product.sellingPrice = Math.max(0, Number(data.sellingPrice ?? data.selling_price) || 0);
     }
     if (data.gstRate !== undefined || data.gst_rate !== undefined) {
-      product.gstRate = Number(data.gstRate ?? data.gst_rate) || 18;
+      product.gstRate = normalizeGstRate(data.gstRate ?? data.gst_rate);
     }
     if (data.reorderLevel !== undefined || data.reorder_level !== undefined) {
       product.reorderLevel = Number(data.reorderLevel ?? data.reorder_level) || 10;
@@ -348,7 +359,7 @@ class InventoryModel {
     const product = await this.findById(id);
     if (!product) return false;
 
-    if (userId && product.userId && String(product.userId) !== String(userId)) {
+    if (!userId || String(product.userId) !== String(userId)) {
       return false;
     }
 
@@ -360,9 +371,22 @@ class InventoryModel {
   /**
    * Record Stock In (Purchase Receipt / Goods Inward)
    */
-  static async stockIn({ productId, quantity, unitCost, supplierId, billNumber, batchNumber, expiryDate, notes }) {
+  static async stockIn({ userId, productId, quantity, unitCost, supplierId, billNumber, batchNumber, expiryDate, notes }) {
     const product = await this.findById(productId);
-    if (!product) throw new Error('Product not found');
+    if (!userId || !product ||
+        String(product.userId) !== String(userId) ||
+        product.status === 'INACTIVE') {
+      throw new Error('Product not found');
+    }
+
+    if (supplierId) {
+      const supplier = await this.findSupplierById(supplierId);
+      if (!supplier || String(supplier.userId) !== String(userId) ||
+          supplier.isActive === false ||
+          supplier.status === 'INACTIVE') {
+        throw new Error('Supplier not found');
+      }
+    }
 
     const qty = Number(quantity);
     if (isNaN(qty) || qty <= 0) throw new Error('Valid positive quantity is required for Stock In.');
@@ -400,9 +424,13 @@ class InventoryModel {
   /**
    * Record Stock Out (Sale Dispatch / Consumption)
    */
-  static async stockOut({ productId, quantity, invoiceNumber, notes }) {
+  static async stockOut({ userId, productId, quantity, invoiceNumber, notes }) {
     const product = await this.findById(productId);
-    if (!product) throw new Error('Product not found');
+    if (!userId || !product ||
+        String(product.userId) !== String(userId) ||
+        product.status === 'INACTIVE') {
+      throw new Error('Product not found');
+    }
 
     const qty = Number(quantity);
     if (isNaN(qty) || qty <= 0) throw new Error('Valid positive quantity is required for Stock Out.');
@@ -449,9 +477,13 @@ class InventoryModel {
   /**
    * Manual Stock Adjustment (Damage, Theft, Return, Counting Error)
    */
-  static async adjustStock({ productId, adjustmentType, quantity, reason, notes }) {
+  static async adjustStock({ userId, productId, adjustmentType, quantity, reason, notes }) {
     const product = await this.findById(productId);
-    if (!product) throw new Error('Product not found');
+    if (!userId || !product ||
+        String(product.userId) !== String(userId) ||
+        product.status === 'INACTIVE') {
+      throw new Error('Product not found');
+    }
 
     const qty = Math.abs(Number(quantity));
     if (isNaN(qty) || qty <= 0) throw new Error('Valid positive quantity is required for adjustment.');
@@ -514,8 +546,13 @@ class InventoryModel {
   /**
    * Get Stock Movement Ledger
    */
-  static async getStockLedger({ productId, type } = {}) {
-    let list = Array.from(_stockLedgerStore.values());
+  static async getStockLedger({ productId, type, userId } = {}) {
+    if (!userId) return [];
+    let list = Array.from(_stockLedgerStore.values())
+      .filter(movement => {
+        const product = _productsStore.get(movement.productId);
+        return product && String(product.userId) === String(userId);
+      });
     if (productId) list = list.filter(m => m.productId === productId);
     if (type && type !== 'ALL') list = list.filter(m => m.type === type);
 
@@ -529,7 +566,7 @@ class InventoryModel {
   static async getSuppliers(userId = null) {
     let list = Array.from(_suppliersStore.values()).filter(s => s.status === 'ACTIVE' || s.isActive !== false);
     if (userId) {
-      list = list.filter(s => String(s.userId) === String(userId) || (process.env.NODE_ENV === 'test' && !s.userId) || !s.userId);
+      list = list.filter(s => String(s.userId) === String(userId));
     }
     // Return newest suppliers first
     list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
@@ -620,7 +657,7 @@ class InventoryModel {
       notes: data.notes ? data.notes.trim() : '',
       status: 'ACTIVE',
       isActive: true,
-      userId: data.userId || 1,
+      userId: data.userId,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -667,7 +704,7 @@ class InventoryModel {
     const supplier = await this.findSupplierById(id);
     if (!supplier) throw new Error('Supplier not found');
 
-    if (userId && supplier.userId && String(supplier.userId) !== String(userId)) {
+    if (!userId || String(supplier.userId) !== String(userId)) {
       throw new Error('Unauthorized to update this supplier.');
     }
 
@@ -702,7 +739,7 @@ class InventoryModel {
     const supplier = await this.findSupplierById(id);
     if (!supplier) return false;
 
-    if (userId && supplier.userId && String(supplier.userId) !== String(userId)) {
+    if (!userId || String(supplier.userId) !== String(userId)) {
       throw new Error('Unauthorized to delete this supplier.');
     }
 
@@ -726,6 +763,27 @@ class InventoryModel {
   }
 
   static async createPurchaseOrder(data) {
+    if (!data.userId) throw new Error('Authentication required');
+
+    if (data.supplierId) {
+      const supplier = await this.findSupplierById(data.supplierId);
+      if (!supplier ||
+          String(supplier.userId) !== String(data.userId) ||
+          supplier.isActive === false ||
+          supplier.status === 'INACTIVE') {
+        throw new Error('Supplier not found');
+      }
+    }
+
+    for (const item of (data.items || [])) {
+      const product = await this.findById(item.productId);
+      if (!product ||
+          String(product.userId) !== String(data.userId) ||
+          product.status === 'INACTIVE') {
+        throw new Error('Product not found');
+      }
+    }
+
     const id = `po_${Date.now()}`;
     const seq = _purchaseOrdersStore.size + 1;
     const poNumber = `PO/2026-27/${String(seq).padStart(4, '0')}`;
@@ -736,7 +794,7 @@ class InventoryModel {
     const items = (data.items || []).map(item => {
       const qty = Number(item.quantity) || 1;
       const unitCost = Number(item.unitCost) || 0;
-      const gstRate = Number(item.gstRate) || 18;
+      const gstRate = normalizeGstRate(item.gstRate);
       const itemSub = qty * unitCost;
       const itemTax = (itemSub * gstRate) / 100;
       subTotal += itemSub;
@@ -780,9 +838,12 @@ class InventoryModel {
   /**
    * Receive PO Items & Stage Inventory
    */
-  static async receivePurchaseOrder(poId, receivedQuantities = {}) {
+  static async receivePurchaseOrder(poId, receivedQuantities = {}, userId) {
     const po = _purchaseOrdersStore.get(poId);
-    if (!po) throw new Error('Purchase Order not found');
+    if (!userId || !po ||
+        String(po.userId) !== String(userId)) {
+      throw new Error('Purchase Order not found');
+    }
 
     let allFullyReceived = true;
 
@@ -793,6 +854,7 @@ class InventoryModel {
 
         // Add to stock
         await this.stockIn({
+          userId,
           productId: item.productId,
           quantity: incoming,
           unitCost: item.unitCost,

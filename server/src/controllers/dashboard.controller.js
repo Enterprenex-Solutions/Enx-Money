@@ -13,7 +13,14 @@ const db = require('../config/db.config');
 class DashboardController {
   static async getMetrics(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user?.id;
+
+      if (!userId) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required',
+        });
+      }
 
       // 1. Transactions Inflow / Outflow
       const transactions = await TransactionModel.findAll({

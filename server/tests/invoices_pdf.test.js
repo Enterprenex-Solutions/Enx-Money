@@ -1,14 +1,24 @@
 const request = require('supertest');
 const app = require('../src/app');
+const { createVerifiedTestUser } = require('./helpers/verifiedUser');
 
 describe('PDF Download API Endpoints', () => {
   let createdInvoiceId;
   let createdCustomerId;
+  let accessToken;
 
   beforeAll(async () => {
+    const fixture = await createVerifiedTestUser({
+      name: 'PDF Test User',
+      email: 'pdf.security@example.test',
+      phone: '+15550192026',
+    });
+    accessToken = fixture.accessToken;
+
     // Create customer
     const custRes = await request(app)
       .post('/api/v1/customers/create')
+      .set('Authorization', `Bearer ${accessToken}`)
       .send({
         name: 'Venkatesh Rao',
         phone: '9876543210',
@@ -16,6 +26,9 @@ describe('PDF Download API Endpoints', () => {
         openingBalance: 1200,
         gstin: '36AAACV1234F1Z0',
       });
+    expect(custRes.status).toBe(201);
+    expect(custRes.body.data.id).toBeDefined();
+
     if (custRes.body && custRes.body.data) {
       createdCustomerId = custRes.body.data.id;
     }
@@ -24,6 +37,7 @@ describe('PDF Download API Endpoints', () => {
     if (createdCustomerId) {
       await request(app)
         .post(`/api/v1/customers/${createdCustomerId}/ledger`)
+        .set('Authorization', `Bearer ${accessToken}`)
         .send({
           entryType: 'GAVE',
           amount: 5000,
@@ -35,8 +49,9 @@ describe('PDF Download API Endpoints', () => {
     // Create invoice
     const invRes = await request(app)
       .post('/api/v1/invoices')
+      .set('Authorization', `Bearer ${accessToken}`)
       .send({
-        customerId: createdCustomerId || 'cust_test_1',
+        customerId: createdCustomerId,
         customerName: 'Venkatesh Rao',
         customerGstin: '36AAACV1234F1Z0',
         items: [
@@ -50,6 +65,9 @@ describe('PDF Download API Endpoints', () => {
           },
         ],
       });
+    expect(invRes.status).toBe(201);
+    expect(invRes.body.data.id).toBeDefined();
+
     if (invRes.body && invRes.body.data) {
       createdInvoiceId = invRes.body.data.id;
     }
@@ -57,7 +75,8 @@ describe('PDF Download API Endpoints', () => {
 
   test('GET /api/v1/invoices/:id/pdf streams a valid uncorrupted PDF document', async () => {
     const res = await request(app)
-      .get(`/api/v1/invoices/${createdInvoiceId || 'inv_001'}/pdf`)
+      .get(`/api/v1/invoices/${createdInvoiceId}/pdf`)
+      .set('Authorization', `Bearer ${accessToken}`)
       .expect(200);
 
     expect(res.headers['content-type']).toBe('application/pdf');
@@ -70,6 +89,7 @@ describe('PDF Download API Endpoints', () => {
   test('GET /api/v1/customers/:id/statement-pdf streams a valid uncorrupted statement PDF', async () => {
     const res = await request(app)
       .get(`/api/v1/customers/${createdCustomerId}/statement-pdf`)
+      .set('Authorization', `Bearer ${accessToken}`)
       .expect(200);
 
     expect(res.headers['content-type']).toBe('application/pdf');
@@ -78,9 +98,16 @@ describe('PDF Download API Endpoints', () => {
     expect(isPdfHeader).toBe(true);
   });
 
+  test('Unauthenticated customer statement download returns 401', async () => {
+    await request(app)
+      .get(`/api/v1/customers/${createdCustomerId}/statement-pdf`)
+      .expect(401);
+  });
+
   test('GET /api/v1/invoices/non_existent_id/pdf returns 404', async () => {
     const res = await request(app)
       .get('/api/v1/invoices/non_existent_id_99999/pdf')
+      .set('Authorization', `Bearer ${accessToken}`)
       .expect(404);
 
     expect(res.body.success).toBe(false);

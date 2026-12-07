@@ -257,6 +257,7 @@ async function createTables() {
       is_biometric_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
       is_email_verified BOOLEAN NOT NULL DEFAULT TRUE,
+      is_mobile_verified BOOLEAN NOT NULL DEFAULT FALSE,
       last_login_at DATETIME DEFAULT NULL,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -266,6 +267,91 @@ async function createTables() {
   `;
 
   await pool.query(usersTable);
+
+  // Durable security questions and session revocation.
+  const userColumnMigrations = [
+    ['security_questions', 'JSON DEFAULT NULL'],
+    ['session_version', 'INT UNSIGNED NOT NULL DEFAULT 0'],
+    ['consent_given', 'BOOLEAN DEFAULT NULL'],
+    ['consent_timestamp', 'DATETIME(3) DEFAULT NULL'],
+    ['is_adult', 'BOOLEAN DEFAULT NULL'],
+  ];
+
+  for (const [column, definition] of userColumnMigrations) {
+    const [columns] = await pool.query(
+      `SELECT COLUMN_NAME
+       FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE()
+         AND TABLE_NAME = 'users'
+         AND COLUMN_NAME = ?`,
+      [column]
+    );
+
+    if (columns.length === 0) {
+      try {
+        await pool.query(
+          `ALTER TABLE users ADD COLUMN ${column} ${definition}`
+        );
+      } catch (err) {
+        if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+      }
+    }
+  }
+
+
+  // Persist mobile verification without trusting legacy phone numbers.
+  const [mobileColumns] = await pool.query(`
+    SELECT COLUMN_NAME
+    FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'users'
+      AND COLUMN_NAME = 'is_mobile_verified'
+  `);
+
+  if (mobileColumns.length === 0) {
+    try {
+      await pool.query(`
+        ALTER TABLE users
+        ADD COLUMN is_mobile_verified BOOLEAN NOT NULL DEFAULT FALSE
+        AFTER is_email_verified
+      `);
+    } catch (err) {
+      if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+    }
+  }
+
+  // Enforce uniqueness only for verified mobile numbers.
+  const [verifiedPhoneIndexes] = await pool.query(`
+    SELECT INDEX_NAME
+    FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'users'
+      AND INDEX_NAME = 'uq_users_verified_phone'
+  `);
+
+  if (verifiedPhoneIndexes.length === 0) {
+    try {
+      await pool.query(`
+        CREATE UNIQUE INDEX uq_users_verified_phone
+        ON users ((CASE
+          WHEN is_mobile_verified = TRUE THEN phone
+          ELSE NULL
+        END))
+      `);
+    } catch (err) {
+      if (err.code !== 'ER_DUP_KEYNAME') throw err;
+    }
+  }
+
+  // Track consumed registration proofs to prevent replay.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS registration_proof_usage (
+      proof_id VARCHAR(36) PRIMARY KEY,
+      expires_at DATETIME NOT NULL,
+      consumed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_registration_proof_expiry (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  `);
 
   // Safe migrations for existing tables
   try {
@@ -300,7 +386,32 @@ async function createTables() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `;
 
+  const otpLocksTable = `
+    CREATE TABLE IF NOT EXISTS otp_locks (
+      identifier VARCHAR(255) NOT NULL,
+      purpose VARCHAR(50) NOT NULL,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (identifier, purpose)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      COLLATE=utf8mb4_unicode_ci;
+  `;
+
   await pool.query(otpsTable);
+  await pool.query(otpLocksTable);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS security_recovery_attempts (
+      user_id VARCHAR(36) NOT NULL PRIMARY KEY,
+      failed_attempts INT UNSIGNED NOT NULL DEFAULT 0,
+      locked_until DATETIME(3) DEFAULT NULL,
+      updated_at DATETIME(3) NOT NULL
+        DEFAULT CURRENT_TIMESTAMP(3)
+        ON UPDATE CURRENT_TIMESTAMP(3)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      COLLATE=utf8mb4_unicode_ci;
+  `);
+
   await pool.query(tokenBlacklistTable);
 
   const loansTable = `

@@ -1,6 +1,7 @@
 const OtpModel = require('../models/otp.model');
 const { generateSixDigitOtp, hashValue, compareHash } = require('../utils/crypto.util');
 const config = require('../config/env.config');
+const db = require('../config/db.config');
 
 function normalizePurpose(p) {
   if (!p) return 'AUTH';
@@ -39,27 +40,37 @@ class OtpService {
   static async createAndStoreOtp(emailOrPhone, purpose = 'AUTH') {
     const normalized = (emailOrPhone || '').toLowerCase().trim();
     const resolvedPurpose = normalizePurpose(purpose);
-    // 1. Invalidate any existing active OTPs for clean state
-    await OtpModel.invalidateAllForEmail(normalized, resolvedPurpose);
 
-    // 2. Generate raw 6-digit OTP
     const rawOtp = generateSixDigitOtp();
-
-    // 3. Hash OTP before storing
     const otpHash = await hashValue(rawOtp);
+    const expiresAt = new Date(
+      Date.now() + config.OTP.EXPIRY_MINUTES * 60 * 1000
+    );
 
-    // 4. Calculate expiration (default: 5 minutes)
-    const expiresAt = new Date(Date.now() + config.OTP.EXPIRY_MINUTES * 60 * 1000);
-
-    // 5. Store record
-    await OtpModel.createOtp({
+    const payload = {
       email: normalized,
       otpHash,
       purpose: resolvedPurpose,
       expiresAt,
-    });
+      cooldownSeconds: config.OTP.RESEND_COOLDOWN_SECONDS,
+    };
+
+    let otpRecord;
+
+    if (db.isConnected()) {
+      otpRecord = await OtpModel.createOtpAtomically(payload);
+    } else {
+      if (process.env.NODE_ENV !== 'test') {
+        const error = new Error('OTP database unavailable.');
+        error.statusCode = 503;
+        throw error;
+      }
+
+      otpRecord = await OtpModel.createOtpInMemoryAtomically(payload);
+    }
 
     return {
+      otpId: otpRecord.id,
       rawOtp,
       expiresAt,
       expiryMinutes: config.OTP.EXPIRY_MINUTES,
@@ -70,6 +81,13 @@ class OtpService {
    * Verify an OTP provided by the user
    */
   static async verifyOtp(emailOrPhone, plainOtp, purpose = 'AUTH') {
+    if (!db.isConnected() && process.env.NODE_ENV !== 'test') {
+      const error = new Error('OTP verification database unavailable.');
+      error.statusCode = 503;
+      error.code = 'OTP_DATABASE_UNAVAILABLE';
+      throw error;
+    }
+
     const normalizedIdentifier = (emailOrPhone || '').toLowerCase().trim();
     const cleanOtp = (plainOtp || '').toString().trim();
     const resolvedPurpose = normalizePurpose(purpose);
@@ -155,8 +173,19 @@ class OtpService {
       };
     }
 
-    // Mark as used to prevent replay attacks
-    await OtpModel.markAsUsed(activeOtp.id);
+    // Atomically consume OTP to prevent concurrent replay
+    const consumed = await OtpModel.consumeOtp(
+      activeOtp.id,
+      config.OTP.MAX_VERIFY_ATTEMPTS
+    );
+
+    if (!consumed) {
+      return {
+        success: false,
+        error: 'OTP_NO_LONGER_VALID',
+        message: 'This verification code is no longer valid. Please request a new code.',
+      };
+    }
 
     return {
       success: true,
