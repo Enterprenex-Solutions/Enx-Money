@@ -533,13 +533,40 @@ class AuthRepository {
     }
   }
 
+  /// Request an account-specific deletion confirmation code.
+  Future<void> requestAccountDeletionOtp() async {
+    final user = _currentUser;
+
+    if (!_isAuthenticated || user == null) {
+      throw StateError('Authentication required.');
+    }
+
+    final response = await _apiClient.post(
+      ApiConfig.requestAccountDeletion,
+      body: {'email': user.email},
+    );
+
+    if (response['success'] != true) {
+      throw StateError('Could not request account deletion confirmation.');
+    }
+  }
+
   /// Delete account on backend and wipe all local credentials (Google Play Policy Compliance)
-  Future<void> deleteAccount() async {
-    try {
-      await _apiClient.delete(ApiConfig.deleteAccount);
-    } catch (_) {
-      // Ignore network errors to guarantee local wiping
-    } finally {
+  Future<void> deleteAccount({required String otp}) async {
+    if (!RegExp(r'^\d{6}$').hasMatch(otp)) {
+      throw ArgumentError('A valid six-digit confirmation code is required.');
+    }
+
+    final response = await _apiClient.delete(
+      ApiConfig.deleteAccount,
+      body: {'otp': otp},
+    );
+
+    if (response['success'] != true) {
+      throw StateError('Account deletion could not be confirmed.');
+    }
+
+    {
       _apiClient.setAuthToken(null);
       _currentUser = null;
       _isAuthenticated = false;

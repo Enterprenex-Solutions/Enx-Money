@@ -143,6 +143,7 @@ class ApiConfig {
   static const String kycStatus = '/finance/kyc/status';
   static const String logout = '/auth/logout';
   static const String deleteAccount = '/users/account';
+  static const String requestAccountDeletion = '/users/request-deletion';
 
   // Security Questions endpoints
   static const String securityQuestionsCatalog = '/auth/security-questions';
