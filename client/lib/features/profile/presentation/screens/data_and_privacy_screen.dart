@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../../../../core/network/api_config.dart';
+import '../../../auth/data/auth_repository.dart';
 import '../../../../core/widgets/app_bars/fintech_app_bar.dart';
 import '../../../../core/widgets/cards/fintech_card.dart';
 
@@ -34,6 +35,163 @@ class DataAndPrivacyScreen extends StatelessWidget {
     }
   }
 
+
+  Future<void> _closeAccount(BuildContext context) async {
+    final auth = AuthRepository();
+
+    if (!auth.isAuthenticated || auth.currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please log in first.')),
+      );
+      return;
+    }
+
+    String otp = '';
+    String? errorMessage;
+    bool codeRequested = false;
+    bool busy = false;
+
+    final closed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return PopScope(
+              canPop: !busy,
+              child: AlertDialog(
+                backgroundColor: AppColors.surfaceElevated,
+                title: const Text('Delete Account & Data'),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Confirming account closure disables your account '
+                        'and invalidates existing sessions. Remaining data '
+                        'is subject to the applicable retention process.',
+                      ),
+                      if (codeRequested) ...[
+                        const SizedBox(height: 16),
+                        const Text(
+                          'If your account is eligible, a confirmation '
+                          'code will be sent to your registered email.',
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          enabled: !busy,
+                          keyboardType: TextInputType.number,
+                          maxLength: 6,
+                          obscureText: true,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          onChanged: (value) => otp = value.trim(),
+                          decoration: const InputDecoration(
+                            labelText: 'Six-digit confirmation code',
+                          ),
+                        ),
+                      ],
+                      if (errorMessage != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          errorMessage!,
+                          style: const TextStyle(color: AppColors.error),
+                        ),
+                      ],
+                      if (busy) ...[
+                        const SizedBox(height: 16),
+                        const LinearProgressIndicator(),
+                      ],
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => Navigator.pop(dialogContext, false),
+                    child: const Text('Cancel'),
+                  ),
+                  if (codeRequested)
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () {
+                              Navigator.pop(dialogContext, false);
+                            },
+                      child: const Text('Start again'),
+                    ),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            if (codeRequested &&
+                                !RegExp(r'^\d{6}$').hasMatch(otp)) {
+                              setModalState(() {
+                                errorMessage = 'Enter a valid six-digit code.';
+                              });
+                              return;
+                            }
+
+                            setModalState(() {
+                              busy = true;
+                              errorMessage = null;
+                            });
+
+                            try {
+                              if (!codeRequested) {
+                                await auth.requestAccountDeletionOtp();
+
+                                if (!ctx.mounted) return;
+
+                                setModalState(() {
+                                  codeRequested = true;
+                                  busy = false;
+                                });
+                              } else {
+                                await auth.deleteAccount(otp: otp);
+
+                                if (!ctx.mounted) return;
+
+                                setModalState(() => busy = false);
+                                Navigator.pop(dialogContext, true);
+                              }
+                            } catch (_) {
+                              if (!ctx.mounted) return;
+
+                              setModalState(() {
+                                busy = false;
+                                errorMessage = codeRequested
+                                    ? 'Account closure could not be confirmed. '
+                                      'Check the code or start again.'
+                                    : 'Could not request a confirmation code. '
+                                      'Please try again.';
+                              });
+                            }
+                          },
+                    child: Text(
+                      codeRequested
+                          ? 'Confirm Account Closure'
+                          : 'Request Confirmation Code',
+                      style: const TextStyle(color: AppColors.error),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (closed == true && context.mounted) {
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        '/login',
+        (route) => false,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -185,11 +343,25 @@ class DataAndPrivacyScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     '• Data Portability: You can export your customer ledgers, invoices, and daily transactions into PDF or Excel spreadsheets directly inside the app.\n'
-                    '• Retention: Active account data is stored while your account is open. Upon deletion, personal credentials are permanently wiped.\n'
-                    '• Statutory Compliance: Historical ledger records are anonymized and retained in compliance with Indian taxation and corporate record regulations.',
+                    '• Retention: Active account data is stored while your account is open. Confirmed account closure disables access and invalidates sessions.\n'
+                    '• Statutory Compliance: Financial records may be retained where required by applicable retention obligations.',
                     style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary, height: 1.5),
                   ),
                 ],
+              ),
+            ),
+
+            const SizedBox(height: 24),
+
+            _buildSectionHeader('ACCOUNT CLOSURE'),
+            const SizedBox(height: 10),
+            FintechCard(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: _buildActionTile(
+                title: 'Delete Account & Data',
+                subtitle: 'Verify your email to confirm account closure',
+                icon: Icons.delete_outline_rounded,
+                onTap: () => _closeAccount(context),
               ),
             ),
 

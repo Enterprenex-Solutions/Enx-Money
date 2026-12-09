@@ -588,7 +588,36 @@ describe('MySQL authentication security integration', () => {
     const app = require('../src/app');
 
     const targetEmail = `http_${runId}@example.test`;
-    const targetPhone = '+1558' + phone.slice(-7);
+    const validator = require('validator');
+    let targetPhone;
+
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const suffix = String(
+        Math.floor(Math.random() * 10000000)
+      ).padStart(7, '0');
+
+      const candidate = '+1558' + suffix;
+
+      if (!validator.isMobilePhone(
+        candidate, 'any', { strictMode: false }
+      )) {
+        continue;
+      }
+
+      const rows = await db.query(
+        'SELECT id FROM users WHERE phone = ? LIMIT 1',
+        [candidate]
+      );
+
+      if (rows.length === 0) {
+        targetPhone = candidate;
+        break;
+      }
+    }
+
+    if (!targetPhone) {
+      throw new Error('Could not allocate a valid test phone number');
+    }
 
     const proofs = {};
 
@@ -685,6 +714,499 @@ describe('MySQL authentication security integration', () => {
 
     expect(after.password_hash).toBe(before.password_hash);
     expect(after.session_version).toBe(before.session_version);
+  });
+
+});
+
+
+describe('Account deletion security integration', () => {
+  let accountA;
+  let accountB;
+  let deletionOtp;
+  let oldToken;
+
+  async function createDeletionFixture() {
+    const id = randomUUID();
+    const email = `delete_${id}@example.test`;
+
+    await db.query(
+      `INSERT INTO users
+       (id, email, name, password_hash, status,
+        is_email_verified, session_version)
+       VALUES (?, ?, ?, ?, 'ACTIVE', TRUE, 0)`,
+      [
+        id,
+        email,
+        'Deletion Security Test',
+        await bcrypt.hash('LocalTestPassword123!', 10),
+      ]
+    );
+
+    return UserModel.findById(id);
+  }
+
+  beforeAll(async () => {
+    accountA = await createDeletionFixture();
+    accountB = await createDeletionFixture();
+    oldToken = TokenService.signAccessToken(accountA);
+  });
+
+  test('Public request does not delete account without OTP', async () => {
+    await AuthService.requestDeletion({
+      email: accountA.email,
+    });
+
+    deletionOtp = delivered.get(accountA.email);
+
+    expect(deletionOtp).toMatch(/^\d{6}$/);
+
+    const user = await UserModel.findById(accountA.id);
+    expect(user.status).toBe('ACTIVE');
+    expect(user.password_hash).toBeTruthy();
+  });
+
+  test('Unknown email receives the same generic response', async () => {
+    const existing = await AuthService.requestDeletion({
+      email: accountA.email,
+    });
+
+    const unknown = await AuthService.requestDeletion({
+      email: `${randomUUID()}@example.test`,
+    });
+
+    expect(unknown).toEqual(existing);
+  });
+
+  test('Incorrect deletion OTP is rejected', async () => {
+    const wrongOtp = deletionOtp === '000000'
+      ? '111111'
+      : '000000';
+
+    await expect(
+      AuthService.confirmDeletion({
+        email: accountA.email,
+        otp: wrongOtp,
+      })
+    ).rejects.toMatchObject({
+      statusCode: 400,
+    });
+
+    expect(
+      (await UserModel.findById(accountA.id)).status
+    ).toBe('ACTIVE');
+  });
+
+  test('Deletion OTP cannot be used against another account', async () => {
+    await expect(
+      AuthService.confirmDeletion({
+        email: accountB.email,
+        otp: deletionOtp,
+      })
+    ).rejects.toMatchObject({
+      statusCode: 400,
+    });
+
+    expect(
+      (await UserModel.findById(accountB.id)).status
+    ).toBe('ACTIVE');
+  });
+
+  test('Authenticated deletion without OTP is rejected', async () => {
+    await expect(
+      AuthService.deleteAccount(accountA.id, oldToken)
+    ).rejects.toMatchObject({
+      code: 'DELETION_OTP_REQUIRED',
+    });
+  });
+
+  test('Valid OTP deactivates account and invalidates sessions', async () => {
+    await AuthService.confirmDeletion({
+      email: accountA.email,
+      otp: deletionOtp,
+    });
+
+    const deleted = await UserModel.findById(accountA.id);
+
+    expect(deleted.status).toBe('DELETED');
+    expect(deleted.password_hash).toBeNull();
+    expect(Number(deleted.session_version)).toBe(
+      Number(accountA.session_version) + 1
+    );
+
+    await expect(
+      TokenService.verifyAccessToken(oldToken)
+    ).rejects.toThrow();
+
+    await expect(
+      AuthService.confirmDeletion({
+        email: accountA.email,
+        otp: deletionOtp,
+      })
+    ).rejects.toMatchObject({
+      statusCode: 400,
+    });
+
+    expect(
+      (await UserModel.findById(accountB.id)).status
+    ).toBe('ACTIVE');
+  });
+
+  test('Expired deletion OTP cannot deactivate account', async () => {
+    const user = await createDeletionFixture();
+
+    await AuthService.requestDeletion({ email: user.email });
+
+    await db.query(
+      `UPDATE otps SET expires_at = DATE_SUB(NOW(), INTERVAL 1 MINUTE)
+       WHERE email = ? AND purpose = 'ACCOUNT_DELETION'`,
+      [`deletion:${user.id}:0`]
+    );
+
+    await expect(AuthService.confirmDeletion({
+      email: user.email,
+      otp: delivered.get(user.email),
+    })).rejects.toMatchObject({
+      statusCode: 400,
+    });
+
+    expect(
+      (await UserModel.findById(user.id)).status
+    ).toBe('ACTIVE');
+  });
+
+  test('AUTH OTP cannot authorize account deletion', async () => {
+    const user = await createDeletionFixture();
+
+    const challenge = await OtpService.createAndStoreOtp(
+      user.email, 'AUTH'
+    );
+
+    await expect(AuthService.confirmDeletion({
+      email: user.email,
+      otp: challenge.rawOtp,
+    })).rejects.toMatchObject({
+      statusCode: 400,
+    });
+
+    expect(
+      (await UserModel.findById(user.id)).status
+    ).toBe('ACTIVE');
+  });
+
+  test('Failed email delivery invalidates deletion OTP', async () => {
+    const user = await createDeletionFixture();
+
+    EmailService.sendOtpEmail.mockRejectedValueOnce(
+      new Error('Simulated email delivery failure')
+    );
+
+    await AuthService.requestDeletion({
+      email: user.email,
+    });
+
+    const rows = await db.query(
+      `SELECT is_used FROM otps
+       WHERE email = ? AND purpose = 'ACCOUNT_DELETION'`,
+      [`deletion:${user.id}:0`]
+    );
+
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].is_used)).toBe(1);
+
+    expect(
+      (await UserModel.findById(user.id)).status
+    ).toBe('ACTIVE');
+  });
+
+  test('Concurrent deletion confirmation succeeds only once', async () => {
+    const user = await createDeletionFixture();
+
+    await AuthService.requestDeletion({
+      email: user.email,
+    });
+
+    const payload = {
+      email: user.email,
+      otp: delivered.get(user.email),
+    };
+
+    const results = await Promise.allSettled([
+      AuthService.confirmDeletion(payload),
+      AuthService.confirmDeletion(payload),
+    ]);
+
+    expect(
+      results.filter(r => r.status === 'fulfilled')
+    ).toHaveLength(1);
+
+    expect(
+      results.filter(r => r.status === 'rejected')
+    ).toHaveLength(1);
+
+    const deleted = await UserModel.findById(user.id);
+
+    expect(deleted.status).toBe('DELETED');
+    expect(Number(deleted.session_version)).toBe(1);
+  });
+
+
+  test('Database failure rolls back account deactivation', async () => {
+    const user = await createDeletionFixture();
+    const token = TokenService.signAccessToken(user);
+
+    await AuthService.requestDeletion({
+      email: user.email,
+    });
+
+    const pool = db.getPool();
+    const connection = await pool.getConnection();
+    const originalQuery = connection.query.bind(connection);
+
+    const querySpy = jest.spyOn(connection, 'query')
+      .mockImplementation(async (sql, params) => {
+        if (String(sql).includes(
+          'DELETE FROM user_devices'
+        )) {
+          throw new Error('Simulated transaction failure');
+        }
+
+        return originalQuery(sql, params);
+      });
+
+    const connectionSpy = jest.spyOn(pool, 'getConnection')
+      .mockResolvedValueOnce(connection);
+
+    try {
+      await expect(
+        AuthService.confirmDeletion({
+          email: user.email,
+          otp: delivered.get(user.email),
+        })
+      ).rejects.toThrow('Simulated transaction failure');
+    } finally {
+      querySpy.mockRestore();
+      connectionSpy.mockRestore();
+    }
+
+    const after = await UserModel.findById(user.id);
+
+    expect(after.status).toBe('ACTIVE');
+    expect(after.password_hash).toBe(user.password_hash);
+    expect(after.session_version).toBe(user.session_version);
+
+    await expect(
+      TokenService.verifyAccessToken(token)
+    ).resolves.toBeTruthy();
+  });
+
+  test('Account closure removes device and OTP records', async () => {
+    const user = await createDeletionFixture();
+
+    await db.query(
+      `INSERT INTO user_devices
+       (id, user_id, device_id, status)
+       VALUES (?, ?, ?, 'APPROVED')`,
+      [randomUUID(), user.id, 'local-test-device']
+    );
+
+    await db.query(
+      `INSERT INTO security_recovery_attempts
+       (user_id, failed_attempts)
+       VALUES (?, 2)`,
+      [user.id]
+    );
+
+    await OtpService.createAndStoreOtp(
+      user.email, 'AUTH'
+    );
+
+    await AuthService.requestDeletion({
+      email: user.email,
+    });
+
+    await AuthService.confirmDeletion({
+      email: user.email,
+      otp: delivered.get(user.email),
+    });
+
+    for (const table of [
+      'user_devices',
+      'device_approval_requests',
+      'security_recovery_attempts',
+    ]) {
+      const rows = await db.query(
+        `SELECT * FROM ${table} WHERE user_id = ?`,
+        [user.id]
+      );
+
+      expect(rows).toHaveLength(0);
+    }
+
+    const otps = await db.query(
+      `SELECT * FROM otps
+       WHERE email = ? OR email LIKE ?`,
+      [user.email, `deletion:${user.id}:%`]
+    );
+
+    expect(otps).toHaveLength(0);
+
+    const locks = await db.query(
+      `SELECT * FROM otp_locks
+       WHERE identifier = ? OR identifier LIKE ?`,
+      [user.email, `deletion:${user.id}:%`]
+    );
+
+    expect(locks).toHaveLength(0);
+  });
+
+
+  test('Complete public account deletion through HTTP', async () => {
+    const request = require('supertest');
+    const app = require('../src/app');
+    const user = await createDeletionFixture();
+    const token = TokenService.signAccessToken(user);
+
+    const requested = await request(app)
+      .post('/api/users/request-deletion')
+      .send({ email: user.email })
+      .expect(200);
+
+    expect(requested.body.success).toBe(true);
+
+    expect(
+      (await UserModel.findById(user.id)).status
+    ).toBe('ACTIVE');
+
+    const otp = delivered.get(user.email);
+    expect(otp).toMatch(/^\d{6}$/);
+
+    const wrongOtp = otp === '000000'
+      ? '111111'
+      : '000000';
+
+    await request(app)
+      .post('/api/users/confirm-deletion')
+      .send({ email: user.email, otp: wrongOtp })
+      .expect(400);
+
+    const confirmed = await request(app)
+      .post('/api/users/confirm-deletion')
+      .send({ email: user.email, otp })
+      .expect(200);
+
+    expect(confirmed.body.success).toBe(true);
+
+    expect(
+      (await UserModel.findById(user.id)).status
+    ).toBe('DELETED');
+
+    await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(401);
+  });
+
+  test('Authenticated HTTP deletion requires valid OTP', async () => {
+    const request = require('supertest');
+    const app = require('../src/app');
+    const user = await createDeletionFixture();
+    const token = TokenService.signAccessToken(user);
+
+    await request(app)
+      .delete('/api/users/account')
+      .expect(401);
+
+    await request(app)
+      .delete('/api/users/account')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(400);
+
+    expect(
+      (await UserModel.findById(user.id)).status
+    ).toBe('ACTIVE');
+
+    await AuthService.requestDeletion({
+      email: user.email,
+    });
+
+    const confirmed = await request(app)
+      .delete('/api/users/account')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ otp: delivered.get(user.email) })
+      .expect(200);
+
+    expect(confirmed.body.success).toBe(true);
+
+    expect(
+      (await UserModel.findById(user.id)).status
+    ).toBe('DELETED');
+
+    await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(401);
+  });
+
+
+  test('Account closure preserves financial records', async () => {
+    const user = await createDeletionFixture();
+
+    const customerId = randomUUID();
+    const invoiceId = randomUUID();
+
+    await db.query(
+      `INSERT INTO customers
+       (id, user_id, name, phone, current_balance)
+       VALUES (?, ?, ?, ?, ?)`,
+      [customerId, user.id, 'Test Customer', '0000000000', 1000]
+    );
+
+    await db.query(
+      `INSERT INTO invoices
+       (id, user_id, invoice_number, invoice_date,
+        customer_id, customer_name, taxable_total,
+        grand_total, balance_due)
+       VALUES (?, ?, ?, CURRENT_DATE, ?, ?, ?, ?, ?)`,
+      [
+        invoiceId,
+        user.id,
+        `TEST-${invoiceId}`,
+        customerId,
+        'Test Customer',
+        1000,
+        1000,
+        1000,
+      ]
+    );
+
+    await AuthService.requestDeletion({
+      email: user.email,
+    });
+
+    await AuthService.confirmDeletion({
+      email: user.email,
+      otp: delivered.get(user.email),
+    });
+
+    const customers = await db.query(
+      'SELECT * FROM customers WHERE id = ? AND user_id = ?',
+      [customerId, user.id]
+    );
+
+    const invoices = await db.query(
+      'SELECT * FROM invoices WHERE id = ? AND user_id = ?',
+      [invoiceId, user.id]
+    );
+
+    expect(customers).toHaveLength(1);
+    expect(invoices).toHaveLength(1);
+    expect(Number(customers[0].current_balance)).toBe(1000);
+    expect(Number(invoices[0].grand_total)).toBe(1000);
+    expect(Number(invoices[0].balance_due)).toBe(1000);
+
+    expect(
+      (await UserModel.findById(user.id)).status
+    ).toBe('DELETED');
   });
 
 });

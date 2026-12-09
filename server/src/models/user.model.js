@@ -538,6 +538,107 @@ class UserModel {
   /**
    * Delete or anonymize user account and personal data (Google Play Policy Compliance)
    */
+  /**
+   * Disable account access after verified deletion confirmation.
+   * Financial records are retained pending approved retention policy.
+   */
+  static async deactivateForDeletion({ userId, email, sessionVersion }) {
+    if (!db.isConnected()) {
+      const error = new Error('Account deletion database unavailable.');
+      error.statusCode = 503;
+      throw error;
+    }
+
+    const connection = await db.getPool().getConnection();
+
+    try {
+      await connection.beginTransaction();
+
+      const [result] = await connection.query(
+        `UPDATE users
+         SET status = 'DELETED',
+             session_version = session_version + 1,
+             password_hash = NULL,
+             security_questions = NULL,
+             is_biometric_enabled = FALSE,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?
+           AND LOWER(email) = ?
+           AND status = 'ACTIVE'
+           AND is_email_verified = TRUE
+           AND session_version = ?`,
+        [userId, email, sessionVersion]
+      );
+
+      if (result.affectedRows !== 1) {
+        const error = new Error('Account state changed. Please request a new confirmation code.');
+        error.statusCode = 409;
+        throw error;
+      }
+
+      await connection.query(
+        'DELETE FROM user_devices WHERE user_id = ?',
+        [userId]
+      );
+
+      await connection.query(
+        'DELETE FROM device_approval_requests WHERE user_id = ?',
+        [userId]
+      );
+
+      await connection.query(
+        'DELETE FROM security_recovery_attempts WHERE user_id = ?',
+        [userId]
+      );
+
+      const deletionPrefix =
+        `deletion:${String(userId).toLowerCase()}:%`;
+
+      await connection.query(
+        `DELETE FROM otps
+         WHERE LOWER(email) = ?
+            OR email LIKE ?`,
+        [email, deletionPrefix]
+      );
+
+      await connection.query(
+        `DELETE FROM otp_locks
+         WHERE LOWER(identifier) = ?
+            OR identifier LIKE ?`,
+        [email, deletionPrefix]
+      );
+
+      await connection.commit();
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+
+    for (const [key, user] of db.inMemoryStore.users.entries()) {
+      if (String(user.id) === String(userId)) {
+        db.inMemoryStore.users.delete(key);
+      }
+    }
+
+    for (const [key, device] of db.inMemoryStore.devices.entries()) {
+      if (String(device.user_id ?? device.userId) === String(userId)) {
+        db.inMemoryStore.devices.delete(key);
+      }
+    }
+
+    for (const [key, request] of db.inMemoryStore.deviceApprovalRequests.entries()) {
+      if (String(request.user_id ?? request.userId) === String(userId)) {
+        db.inMemoryStore.deviceApprovalRequests.delete(key);
+      }
+    }
+
+    db.saveResilienceStore();
+
+    return true;
+  }
+
   static async deleteUser(id) {
     const now = new Date();
     const strId = String(id);

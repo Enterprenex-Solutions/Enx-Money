@@ -992,11 +992,12 @@ class AuthService {
 
     const storedHash = user.password_hash || user.passwordHash;
     if (!storedHash) {
-      return {
-        success: true,
-        verified: true,
-        message: 'Password verified successfully',
-      };
+      const error = new Error(
+        'Password verification unavailable. Please use verified account recovery.'
+      );
+      error.statusCode = 403;
+      error.code = 'PASSWORD_NOT_CONFIGURED';
+      throw error;
     }
 
     let isMatch = false;
@@ -1066,43 +1067,152 @@ class AuthService {
   /**
    * Permanently delete/anonymize user account (In-app deletion flow)
    */
-  static async deleteAccount(userId, token = null) {
+  static async deleteAccount(userId, token = null, otp = null) {
     const user = await UserModel.findById(userId);
-    if (!user || user.status === 'DELETED') {
-      const error = new Error('User not found');
+
+    if (!user || user.status !== 'ACTIVE') {
+      const error = new Error('Active account not found.');
       error.statusCode = 404;
       throw error;
     }
-    if (token) {
-      await TokenService.revokeToken(token, userId);
+
+    if (typeof otp !== 'string' || !/^\d{6}$/.test(otp)) {
+      const error = new Error(
+        'Account deletion requires a valid email confirmation code.'
+      );
+      error.statusCode = 400;
+      error.code = 'DELETION_OTP_REQUIRED';
+      throw error;
     }
-    _businessStore.delete(userId);
-    _businessStore.delete(Number(userId));
-    if (user.email) {
-      await OtpModel.purgeForEmail(user.email);
-    }
-    await UserModel.deleteUser(userId);
-    return {
-      message: 'Account and associated personal data deleted successfully. Regulatory audit records anonymized.',
-    };
+
+    return this.confirmDeletion({
+      email: user.email,
+      otp,
+      expectedUserId: userId,
+    });
   }
 
   /**
    * External web-based deletion request (Google Play Policy Compliance & DPDP Act Right to Erasure)
    */
   static async requestDeletion({ email, reason }) {
-    const normalizedEmail = email ? email.toLowerCase().trim() : '';
-    if (normalizedEmail) {
-      const user = await UserModel.findByEmail(normalizedEmail);
-      if (user) {
-        _businessStore.delete(user.id);
-        _businessStore.delete(Number(user.id));
-        await OtpModel.purgeForEmail(user.email);
-        await UserModel.deleteUser(user.id);
-      }
+    const normalizedEmail =
+      typeof email === 'string' ? email.toLowerCase().trim() : '';
+
+    if (!normalizedEmail ||
+        normalizedEmail.length > 255 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      const error = new Error('Valid email address is required.');
+      error.statusCode = 400;
+      throw error;
     }
+
+    const response = {
+      message: 'If an eligible account exists, a confirmation code will be sent to its registered email.'
+    };
+
+    const user = await UserModel.findByEmail(normalizedEmail);
+
+    if (!user ||
+        user.status !== 'ACTIVE' ||
+        !user.is_email_verified) {
+      return response;
+    }
+
+    // Bind the deletion OTP to the account and session version.
+    const purpose = 'ACCOUNT_DELETION';
+    const identifier =
+      `deletion:${user.id}:${Number(user.session_version || 0)}`;
+
+    let challenge;
+
+    try {
+      challenge = await OtpService.createAndStoreOtp(
+        identifier, purpose
+      );
+    } catch (error) {
+      if (error.statusCode === 429 ||
+          error.code === 'COOLDOWN_ACTIVE') {
+        return response;
+      }
+      throw error;
+    }
+
+    let dispatched = false;
+
+    try {
+      const result = await EmailService.sendOtpEmail({
+        email: user.email,
+        otp: challenge.rawOtp,
+        expiryMinutes: challenge.expiryMinutes,
+        purpose,
+      });
+
+      dispatched = Boolean(result?.messageId);
+    } catch (_) {
+      dispatched = false;
+    }
+
+    if (!dispatched) {
+      await OtpModel.markAsUsed(challenge.otpId);
+    }
+
+    return response;
+  }
+
+  /**
+   * Confirm account deletion using an account-bound OTP.
+   */
+  static async confirmDeletion({ email, otp, expectedUserId = null }) {
+    const normalizedEmail =
+      typeof email === 'string' ? email.toLowerCase().trim() : '';
+
+    const invalidCode = () => {
+      const error = new Error('Invalid or expired deletion confirmation code.');
+      error.statusCode = 400;
+      error.code = 'INVALID_DELETION_CODE';
+      return error;
+    };
+
+    if (!normalizedEmail ||
+        typeof otp !== 'string' ||
+        !/^\d{6}$/.test(otp)) {
+      throw invalidCode();
+    }
+
+    const user = await UserModel.findByEmail(normalizedEmail);
+
+    if (!user ||
+        user.status !== 'ACTIVE' ||
+        !user.is_email_verified ||
+        (expectedUserId !== null &&
+         String(user.id) !== String(expectedUserId))) {
+      throw invalidCode();
+    }
+
+    const sessionVersion = Number(user.session_version || 0);
+    const identifier = `deletion:${user.id}:${sessionVersion}`;
+
+    const verification = await OtpService.verifyOtp(
+      identifier,
+      otp,
+      'ACCOUNT_DELETION'
+    );
+
+    if (!verification.success) {
+      throw invalidCode();
+    }
+
+    await UserModel.deactivateForDeletion({
+      userId: user.id,
+      email: normalizedEmail,
+      sessionVersion,
+    });
+
+    _businessStore.delete(user.id);
+
     return {
-      message: 'Account deletion request processed successfully. In compliance with Google Play Data Deletion requirements, all personal data has been permanently deleted or anonymized.',
+      message: 'Account access has been disabled. Remaining data erasure is subject to the applicable retention process.'
     };
   }
 

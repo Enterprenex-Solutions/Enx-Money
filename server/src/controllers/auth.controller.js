@@ -337,7 +337,9 @@ class AuthController {
     try {
       const userId = req.user.userId || req.user.id;
       const token = req.headers.authorization ? req.headers.authorization.split(' ')[1] : null;
-      const result = await AuthService.deleteAccount(userId, token);
+      const result = await AuthService.deleteAccount(
+        userId, token, req.body?.otp
+      );
       return successResponse(res, {
         statusCode: 200,
         message: result.message,
@@ -358,6 +360,34 @@ class AuthController {
         return res.status(400).json({ success: false, message: 'Email address is required' });
       }
       const result = await AuthService.requestDeletion({ email, reason });
+      return successResponse(res, {
+        statusCode: 200,
+        message: result.message,
+        data: null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Confirm an external account deletion request using OTP.
+   */
+  static async confirmDeletion(req, res, next) {
+    try {
+      const { email, otp } = req.body || {};
+
+      if (typeof email !== 'string' ||
+          typeof otp !== 'string' ||
+          !/^\d{6}$/.test(otp)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Valid email and six-digit confirmation code are required.',
+        });
+      }
+
+      const result = await AuthService.confirmDeletion({ email, otp });
+
       return successResponse(res, {
         statusCode: 200,
         message: result.message,

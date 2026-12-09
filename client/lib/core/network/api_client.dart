@@ -230,8 +230,11 @@ class ApiClient {
     return _executeWithFailover('PATCH', endpoint, body: body);
   }
 
-  Future<Map<String, dynamic>> delete(String endpoint) async {
-    return _executeWithFailover('DELETE', endpoint);
+  Future<Map<String, dynamic>> delete(
+    String endpoint, {
+    Map<String, dynamic>? body,
+  }) async {
+    return _executeWithFailover('DELETE', endpoint, body: body);
   }
 
   /// Core HTTP execution pipeline with:
@@ -285,7 +288,11 @@ class ApiClient {
               response = await _client.patch(url, headers: headers, body: encodedBody).timeout(requestTimeout);
               break;
             case 'DELETE':
-              response = await _client.delete(url, headers: headers).timeout(requestTimeout);
+              response = await _client.delete(
+                url,
+                headers: headers,
+                body: body == null ? null : jsonEncode(body),
+              ).timeout(requestTimeout);
               break;
             case 'GET':
             default:
