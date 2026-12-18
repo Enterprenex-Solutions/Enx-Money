@@ -5,6 +5,7 @@ import '../../../../core/widgets/buttons/primary_button.dart';
 import '../../../../core/widgets/inputs/fintech_text_field.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../data/wallet_repository.dart';
+import '../../../subscription/services/payment_gateway_service.dart';
 
 class AddMoneyScreen extends StatefulWidget {
   const AddMoneyScreen({super.key});
@@ -35,6 +36,13 @@ class _AddMoneyScreenState extends State<AddMoneyScreen> {
 
     setState(() => _isLoading = true);
     try {
+      final paid = await PaymentGatewayService.startCheckout(
+        context: context, amountPaise: (amount * 100).round(), purpose: 'WALLET_TOPUP',
+        description: 'Add money to wallet',
+      );
+      if (!paid) return;
+      if (!mounted) return;
+
       final res = await _walletRepo.addMoney(
         method: _selectedMethod,
         amount: amount,
@@ -43,7 +51,6 @@ class _AddMoneyScreenState extends State<AddMoneyScreen> {
           'sourceName': _getMethodName(_selectedMethod),
         },
       );
-
       if (!mounted) return;
       _showDepositSuccessModal(res);
     } catch (e) {

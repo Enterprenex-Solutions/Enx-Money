@@ -6,6 +6,7 @@
  */
 const crypto = require('crypto');
 const razorpayService = require('../services/razorpay.service');
+const paymentIntent = require('../models/paymentIntent.model');
 
 /**
  * STEP 1: BACKEND - Create Order
@@ -16,6 +17,10 @@ const razorpayService = require('../services/razorpay.service');
  */
 exports.createOrder = async (req, res) => {
   try {
+    const userId = req.user && req.user.id;
+    if(!userId) {
+      return res.status(401).json({ success: false, error: 'Authentication required.'});
+    }
     let { amount, currency = 'INR', receipt, notes = {} } = req.body;
 
     // Validate amount
@@ -37,7 +42,11 @@ exports.createOrder = async (req, res) => {
       });
     }
 
-    const receiptId = receipt || `rcpt_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const { purpose = 'GENERIC', referenceId = null } = req.body;
+    const intent = paymentIntent.createIntent({ userId, amountPaise: amount, currency, purpose, referenceId });
+    amount = intent.amount;
+
+    const receiptId = intent.id;
     const rzp = razorpayService.getRazorpayInstance();
     const keyId = razorpayService.getKeyId();
 
@@ -50,6 +59,7 @@ exports.createOrder = async (req, res) => {
     if (!rzp) {
       // If running without live keys, use simulated order
       const simOrder = await razorpayService.createOrder(amount, currency, receiptId, notes);
+      paymentIntent.attachProviderOrder(intent.id, simOrder.id);
       const upiIntentUrl = `upi://pay?pa=${encodeURIComponent(vpa)}&pn=${encodeURIComponent(payeeName)}&am=${amountRupees}&cu=INR&tn=${encodeURIComponent(note)}&tr=${simOrder.id}`;
       return res.status(200).json({
         success: true,
@@ -77,6 +87,7 @@ exports.createOrder = async (req, res) => {
           ...notes,
         },
       });
+      paymentIntent.attachProviderOrder(intent.id, order.id);
 
       const upiIntentUrl = `upi://pay?pa=${encodeURIComponent(vpa)}&pn=${encodeURIComponent(payeeName)}&am=${amountRupees}&cu=INR&tn=${encodeURIComponent(note)}&tr=${order.id}`;
 
@@ -130,6 +141,10 @@ exports.createOrder = async (req, res) => {
  */
 exports.verifyPayment = async (req, res) => {
   try {
+    const userId = req.user && req.user.id;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: "Authentication required." });
+    }
     const order_id = req.body.order_id || req.body.orderId || req.body.razorpay_order_id;
     const payment_id = req.body.payment_id || req.body.paymentId || req.body.razorpay_payment_id;
     const razorpay_signature = req.body.razorpay_signature || req.body.signature;
@@ -146,6 +161,14 @@ exports.verifyPayment = async (req, res) => {
           razorpay_signature: Boolean(razorpay_signature),
         },
       });
+    }
+
+    const intent = paymentIntent.findByProviderOrderId(order_id);
+    if (!intent) {
+      return res.status(401).json({success:false, error:'Order not known.'});
+    }
+    if (intent.userId !== userId) {
+      return res.status(403).json({success:false, error:"Order not belong to user."});
     }
 
     const keySecret = razorpayService.getKeySecret();
@@ -181,12 +204,16 @@ exports.verifyPayment = async (req, res) => {
       });
     }
 
+    const result = paymentIntent.markPaid(intent.id, payment_id);
     return res.status(200).json({
       success: true,
       message: 'Payment verified successfully',
+      intent_id: intent.id,
       order_id,
       payment_id,
+      amount: intent.amount,
       status: 'PAID',
+      already_processed: Boolean(result.alreadyPaid)
     });
   } catch (err) {
     console.error('[Razorpay verifyPayment] error:', err);

@@ -185,6 +185,9 @@ flutter run -d edge
 
 # Run on Android Device / Emulator
 flutter run
+
+# Run on Localhost and connect to the main backend for account creation and verification
+flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:5000/api/v1
 ```
 
 ---

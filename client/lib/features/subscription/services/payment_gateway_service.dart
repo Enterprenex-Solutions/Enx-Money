@@ -5,6 +5,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import '../data/subscription_repository.dart';
+import '../../payment/data/payment_repository.dart';
+import '../../../core/network/api_client.dart';
 import '../models/invoice_model.dart';
 import '../models/plan_model.dart';
 import '../presentation/widgets/subscription_success_dialog.dart';
@@ -67,6 +69,7 @@ class PaymentGatewayService {
   PaymentGatewayService._();
 
   static final SubscriptionRepository _repo = SubscriptionRepository();
+  static final PaymentRepository _paymentRepo = PaymentRepository();
 
   /// Start the complete, real payment gateway checkout flow
   static Future<bool> startSubscriptionCheckout({
@@ -310,7 +313,108 @@ class PaymentGatewayService {
       }
       if (!completer.isCompleted) completer.complete(false);
     }
+    return completer.future;
+  }
+  // createOrder → Razorpay SDK → verify, with the error handling the repo needs.
+  static Future<bool> startCheckout({
+    required BuildContext context, required int amountPaise, required String purpose, String? referenceId,
+    String description = 'ENX Money Payment', String userContact = '', String userEmail = '', bool isUpiIntentOnly = false,
+    VoidCallback? onSuccess
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+
+    CheckoutOrder? order;
+    try {
+      order = await _paymentRepo.createOrder(amountPaise: amountPaise, purpose: purpose, referenceId: referenceId);
+    } on ValidationException catch (e) {
+      _toast(context, messenger, e.message);
+      return false;
+    } on AuthException catch(_) {
+      _toast(context, messenger, 'Please sign in to continue.');
+      return false;
+    } on ApiException catch(e) {
+      _toast(context, messenger, e.message);
+      return false;
+    }
+
+    if (order == null || order.order_id.isEmpty || order.amountInPaise <= 0) {
+      _toast(context, messenger, 'Could not initiate payment, Try again later.');
+      return false;
+    }
+
+    if (!context.mounted) return false;
+
+    final completer = Completer<bool>();
+
+    final options = <String, dynamic>{
+      'key' : order.razorpayKey.isNotEmpty ? order.razorpayKey : 'rzp_live_ThjlhbHvQ4iaQV',
+      'amount': order.amountInPaise, 'currency': order.currency, 'name': 'ENX Money', 'display_name': 'ENX Money',
+      'description': description, 'order_id': order.order_id, 'prefill': {
+        if (userContact.isNotEmpty) 'contact': userContact,
+        if (userEmail.isNotEmpty) 'email': userEmail,
+      },
+      'theme': {'color': '#10B981'},
+      'modal': {'confirm_close': true},
+      'retry': {'enabled': false}
+    };
+
+    if (isUpiIntentOnly) {
+      options['method'] = 'upi';
+      options['upi'] = {'flow': 'intent'};
+    } else {
+      options['method'] = {'card': true, 'netbanking': true, 'wallet': true, 'upi': true};
+    }
+
+
+    final CheckoutOrder createdOrder = order;
+    try {
+      RazorpayCheckout.open(
+        options: options,
+        onError: (failure) {
+          debugPrint('[Razorpay] Failed/Cancelled: ${failure.code} ${failure.message}');
+          _toast(context, messenger, 'Transaction cancelled or failed. Please try again.');
+          if (!completer.isCompleted) completer.complete(false);
+        },
+        onExternalWallet: (wallet) {
+          if (!completer.isCompleted) completer.complete(false);
+        },
+        onSuccess: (resp) async {
+          bool ok = false;
+          try {
+            ok = await _paymentRepo.verify(
+              order_id: resp.orderId ?? createdOrder.order_id, paymentId:resp.paymentId ?? '',
+              signature:resp.signature ?? '',
+            );
+          } on ApiException catch (e) {
+            debugPrint('[Razorpay] verify threw: ${e.message}');
+            ok = false;
+          }
+
+          if (!ok) {
+            _toast(context, messenger, 'Payment could not be verified. No money was deducted by ENX Money.');
+            if (!completer.isCompleted) completer.complete(false);
+            return;
+          }
+
+          onSuccess?.call();
+          _toast(context, messenger, 'Payment successful.');
+          if (!completer.isCompleted) completer.complete(true);
+        },
+      );
+    } catch (e) {
+      debugPrint('[Razorpay] open error: $e');
+      _toast(context, messenger, 'Payment gateway error, try again.');
+      if (!completer.isCompleted) completer.complete(false);
+    }
 
     return completer.future;
   }
-}
+
+  static void _toast(BuildContext context, ScaffoldMessengerState m, String msg) {
+    if (!context.mounted) return;
+    m.showSnackBar(SnackBar(
+      backgroundColor: const Color(0xFF1E293B),
+      behavior: SnackBarBehavior.floating,
+      content: Text(msg),
+    ));
+}}
