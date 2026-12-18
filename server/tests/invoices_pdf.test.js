@@ -1,3 +1,5 @@
+const PDFDocument = require('pdfkit');
+const SettingsModel = require('../src/models/settings.model');
 const request = require('supertest');
 const app = require('../src/app');
 const { createVerifiedTestUser } = require('./helpers/verifiedUser');
@@ -6,6 +8,7 @@ describe('PDF Download API Endpoints', () => {
   let createdInvoiceId;
   let createdCustomerId;
   let accessToken;
+  let testUserId;
 
   beforeAll(async () => {
     const fixture = await createVerifiedTestUser({
@@ -14,6 +17,7 @@ describe('PDF Download API Endpoints', () => {
       phone: '+15550192026',
     });
     accessToken = fixture.accessToken;
+    testUserId = fixture.user.id;
 
     // Create customer
     const custRes = await request(app)
@@ -112,4 +116,70 @@ describe('PDF Download API Endpoints', () => {
 
     expect(res.body.success).toBe(false);
   });
+
+  test('Invoice PDF does not include invented business details', async () => {
+    const settings = await SettingsModel.getByUserId(testUserId);
+
+    expect(settings.business.gstin).toBe('');
+    expect(settings.business.businessName).toBe('');
+
+    const spy = jest.spyOn(PDFDocument.prototype, 'text');
+
+    try {
+      await request(app)
+        .get(`/api/v1/invoices/${createdInvoiceId}/pdf`)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .expect(200);
+
+      const renderedText = spy.mock.calls
+        .map(args => String(args[0])).join(' ');
+
+      expect(renderedText).toContain('DETAILS INCOMPLETE');
+      expect(renderedText).not.toContain('36AAACK1234F1Z5');
+      expect(renderedText).not.toContain('Krishna Textiles');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('Invoice PDF uses configured business identity', async () => {
+    await SettingsModel.updateSection(testUserId, 'business', {
+      businessName: 'Financial QA Enterprise',
+      gstin: '07ABCDE1234F1Z5',
+      addressLine: 'Test Business Address',
+      state: 'Delhi',
+      country: 'India',
+    });
+
+    const spy = jest.spyOn(PDFDocument.prototype, 'text');
+
+    try {
+      await request(app)
+        .get(`/api/v1/invoices/${createdInvoiceId}/pdf`)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .expect(200);
+
+      const renderedText = spy.mock.calls
+        .map(args => String(args[0])).join(' ');
+
+      expect(renderedText).toContain('Financial QA Enterprise');
+      expect(renderedText).toContain('07ABCDE1234F1Z5');
+      expect(renderedText).toContain('Test Business Address');
+      expect(renderedText).not.toContain('DETAILS INCOMPLETE');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('Unauthenticated settings access is rejected', async () => {
+    await request(app)
+      .get('/api/v1/settings')
+      .expect(401);
+
+    await request(app)
+      .put('/api/v1/settings/business')
+      .send({ businessName: 'Unauthorized Update' })
+      .expect(401);
+  });
+
 });

@@ -1,3 +1,4 @@
+import '../widgets/invoice_payment_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/constants/app_colors.dart';
@@ -286,11 +287,32 @@ class _CustomersScreenState extends State<CustomersScreen> {
                           return;
                         }
                         final amt = double.tryParse(amountController.text.trim());
-                        if (amt == null || amt <= 0) return;
+                        if (amt == null || !amt.isFinite || amt <= 0) return;
+
+                        final paymentCustomerId = selectedCustomer!.id;
+                        final paymentEntryType = entryType;
+                        String? invoiceNumber = '';
+
+                        if (entryType == 'GOT') {
+                          invoiceNumber = await selectInvoiceForPayment(
+                            context,
+                            customerId: paymentCustomerId,
+                            amount: amt,
+                          );
+
+                          if (invoiceNumber == null || !context.mounted) {
+                            return;
+                          }
+                        }
+
+                        if (!context.mounted) return;
+                        if (entryType != paymentEntryType) return;
 
                         Navigator.pop(context);
                         try {
-                          await _repository.addLedgerEntry(selectedCustomer!.id, {
+                          await _repository.addLedgerEntry(paymentCustomerId, {
+                            if (invoiceNumber.isNotEmpty)
+                              'invoiceNumber': invoiceNumber,
                             'entryType': entryType,
                             'amount': amt,
                             'description': descController.text.trim(),

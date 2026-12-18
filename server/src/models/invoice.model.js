@@ -154,6 +154,73 @@ class InvoiceModel {
     };
   }
 
+  static validateLinkedPayment({
+    userId, customerId, invoiceNumber, amount,
+  }) {
+    const matches = Array.from(_invoicesStore.values()).filter(inv =>
+      String(inv.userId) === String(userId) &&
+      String(inv.customerId) === String(customerId) &&
+      inv.invoiceNumber === invoiceNumber
+    );
+
+    if (matches.length !== 1) {
+      throw new Error('Invoice not found or reference is ambiguous');
+    }
+
+    const invoice = this.withLatestPaymentStatus(matches[0]);
+
+    if (
+      Math.round(Number(amount) * 100) >
+      Math.round(invoice.balanceDue * 100)
+    ) {
+      throw new Error('Payment exceeds invoice outstanding balance');
+    }
+
+    return invoice;
+  }
+
+  static withLatestPaymentStatus(invoice) {
+    const grand = Math.max(
+      0, Math.round(Number(invoice.grandTotal || 0) * 100)
+    );
+
+    let linkedPayments = 0;
+
+    if (invoice.customerId && invoice.invoiceNumber) {
+      for (const entry of db.inMemoryStore.khataEntries.values()) {
+        if (
+          String(entry.userId) === String(invoice.userId) &&
+          String(entry.customerId) === String(invoice.customerId) &&
+          entry.invoiceNumber === invoice.invoiceNumber &&
+          entry.entryType === 'GOT'
+        ) {
+          const amount = Number(entry.amount);
+
+          if (Number.isFinite(amount) && amount > 0) {
+            linkedPayments += Math.round(amount * 100);
+          }
+        }
+      }
+    }
+
+    const originalPaid = Math.max(
+      0, Math.round(Number(invoice.amountPaid || 0) * 100)
+    );
+
+    const paid = Math.min(
+      grand, Math.max(originalPaid, linkedPayments)
+    );
+
+    return {
+      ...invoice,
+      amountPaid: paid / 100,
+      balanceDue: (grand - paid) / 100,
+      paymentStatus: paid >= grand
+        ? 'PAID'
+        : paid > 0 ? 'PARTIAL' : 'UNPAID',
+    };
+  }
+
   static async findAll({ search, status, invoiceType, userId } = {}) {
     let list = Array.from(_invoicesStore.values());
     if (userId) {
@@ -169,6 +236,10 @@ class InvoiceModel {
         (inv.customerGstin && inv.customerGstin.toLowerCase().includes(q))
       );
     }
+    list = list.map(
+      invoice => this.withLatestPaymentStatus(invoice)
+    );
+
     if (status && status !== 'ALL') {
       list = list.filter(inv => inv.paymentStatus === status);
     }
@@ -186,7 +257,7 @@ class InvoiceModel {
       return null;
     }
 
-    return invoice;
+    return this.withLatestPaymentStatus(invoice);
   }
 
   static async create(data) {
@@ -231,6 +302,18 @@ class InvoiceModel {
       cessRate: data.cessRate || 0,
     });
 
+    const amountPaid = Number(data.amountPaid ?? 0);
+
+    if (!Number.isFinite(amountPaid) ||
+        amountPaid < 0 ||
+        amountPaid > calculation.grandTotal) {
+      throw new Error('Invalid invoice payment amount');
+    }
+
+    const paymentStatus = amountPaid >= calculation.grandTotal
+      ? 'PAID'
+      : amountPaid > 0 ? 'PARTIAL' : 'UNPAID';
+
     const newInvoice = {
       id,
       invoiceNumber,
@@ -243,9 +326,11 @@ class InvoiceModel {
       customerStateCode: (data.customerGstin ? data.customerGstin.slice(0, 2) : '36'),
       merchantStateCode: data.merchantStateCode || '36',
       ...calculation,
-      paymentStatus: data.paymentStatus || 'UNPAID',
-      amountPaid: Number(data.amountPaid) || 0,
-      balanceDue: Math.max(0, calculation.grandTotal - (Number(data.amountPaid) || 0)),
+      paymentStatus,
+      amountPaid,
+      balanceDue: Number(
+        Math.max(0, calculation.grandTotal - amountPaid).toFixed(2)
+      ),
       notes: data.notes || '',
       createdAt: new Date().toISOString(),
     };
@@ -291,6 +376,7 @@ class InvoiceModel {
             customerId: newInvoice.customerId,
             entryType: 'GOT',
             amount: newInvoice.amountPaid,
+            initialInvoicePayment: true,
             paymentMode: 'CASH',
             description: `Payment against Invoice #${newInvoice.invoiceNumber}`,
             invoiceNumber: newInvoice.invoiceNumber,

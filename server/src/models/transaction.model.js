@@ -269,7 +269,7 @@ class TransactionModel {
    */
   static async create(data) {
     const amount = Number(data.amount);
-    if (isNaN(amount) || amount <= 0) {
+    if (!Number.isFinite(amount) || amount <= 0) {
       throw new Error('Transaction amount must be a valid number greater than zero.');
     }
 
@@ -277,29 +277,20 @@ class TransactionModel {
     const mode = (data.accountType || data.mode || 'BUSINESS').toUpperCase();
     const type = (data.type || 'CREDIT').toUpperCase();
 
-    let accountName = data.accountName || '';
-    if (data.accountId) {
-      const acc = await FinanceProfileModel.getAccountById(data.accountId);
-      if (acc) accountName = acc.name;
-    }
-
+    let accountName = '';
     const now = new Date();
     const status = (data.status || 'PAID').toUpperCase();
 
     if (data.accountId) {
-      const acc = await FinanceProfileModel.getAccountById(data.accountId, data.userId || 1);
-      if (acc) accountName = acc.accountName || acc.name || accountName;
-    }
+      const acc = await FinanceProfileModel.getAccountById(
+        data.accountId, data.userId || 1
+      );
 
-    // Sync account balance if paid
-    if (status === 'PAID' && data.accountId) {
-      try {
-        if (type === 'DEBIT') {
-          await FinanceProfileModel.updateAccountBalance(data.accountId, -Number(amount.toFixed(2)));
-        } else if (type === 'CREDIT') {
-          await FinanceProfileModel.updateAccountBalance(data.accountId, Number(amount.toFixed(2)));
-        }
-      } catch (_) {}
+      if (!acc || acc.mode !== mode) {
+        throw new Error('Account not found or unavailable for this mode');
+      }
+
+      accountName = acc.accountName || acc.name || '';
     }
 
     const tx = {
@@ -334,6 +325,18 @@ class TransactionModel {
       updatedAt: now.toISOString(),
     };
 
+    if (
+      data.accountId &&
+      ['PAID', 'SETTLED'].includes(status) &&
+      ['DEBIT', 'CREDIT'].includes(type)
+    ) {
+      const change = type === 'DEBIT' ? -tx.amount : tx.amount;
+
+      await FinanceProfileModel.updateAccountBalance(
+        data.accountId, change
+      );
+    }
+
     _transactionsStore.set(id, tx);
     db.saveResilienceStore();
     return tx;
@@ -356,22 +359,26 @@ class TransactionModel {
     const newAccountId = updates.accountId !== undefined ? updates.accountId : oldAccountId;
     const newStatus = updates.status !== undefined ? updates.status.toUpperCase() : oldStatus;
 
-    // Account Balance Reconciliation if this is a DEBIT transaction
-    if (tx.type === 'DEBIT') {
-      try {
-        if (oldStatus === 'PAID' && oldAccountId) {
-          await FinanceProfileModel.updateAccountBalance(oldAccountId, oldAmount);
-        }
-        if (newStatus === 'PAID' && newAccountId) {
-          await FinanceProfileModel.updateAccountBalance(newAccountId, -newAmount);
-        }
-      } catch (_) {}
+    if (!Number.isFinite(newAmount) || newAmount <= 0) {
+      throw new Error('Invalid transaction amount');
     }
 
-    let accountName = tx.accountName;
-    if (newAccountId && newAccountId !== oldAccountId) {
-      const acc = await FinanceProfileModel.getAccountById(newAccountId, userId);
-      if (acc) accountName = acc.accountName || acc.name || accountName;
+    let accountName = 'Direct Cash';
+
+    for (const accountId of new Set([oldAccountId, newAccountId])) {
+      if (!accountId) continue;
+
+      const account = await FinanceProfileModel.getAccountById(
+        accountId, tx.userId
+      );
+
+      if (!account || account.mode !== tx.accountType) {
+        throw new Error('Account not found or unavailable for this mode');
+      }
+
+      if (accountId === newAccountId) {
+        accountName = account.accountName || account.name || 'Account';
+      }
     }
 
     const updated = {
@@ -399,6 +406,33 @@ class TransactionModel {
       updatedAt: new Date().toISOString(),
     };
 
+    if (tx.type === 'DEBIT') {
+      const changes = new Map();
+
+      const addChange = (accountId, amount) => {
+        changes.set(
+          accountId,
+          (changes.get(accountId) || 0) + amount
+        );
+      };
+
+      if (oldAccountId && ['PAID', 'SETTLED'].includes(oldStatus)) {
+        addChange(oldAccountId, oldAmount);
+      }
+
+      if (newAccountId && ['PAID', 'SETTLED'].includes(newStatus)) {
+        addChange(newAccountId, -updated.amount);
+      }
+
+      for (const [accountId, amountChange] of changes) {
+        if (amountChange !== 0) {
+          await FinanceProfileModel.updateAccountBalance(
+            accountId, amountChange
+          );
+        }
+      }
+    }
+
     _transactionsStore.set(id, updated);
     db.saveResilienceStore();
     return updated;
@@ -413,14 +447,23 @@ class TransactionModel {
       return false;
     }
 
-    if (tx.type === 'DEBIT' && (tx.status === 'PAID' || !tx.status) && tx.accountId) {
-      try {
-        await FinanceProfileModel.updateAccountBalance(tx.accountId, Number(tx.amount));
-      } catch (_) {}
-    } else if (tx.type === 'CREDIT' && (tx.status === 'PAID' || !tx.status) && tx.accountId) {
-      try {
-        await FinanceProfileModel.updateAccountBalance(tx.accountId, -Number(tx.amount));
-      } catch (_) {}
+    if (
+      tx.accountId &&
+      ['PAID', 'SETTLED'].includes(tx.status || 'PAID') &&
+      ['DEBIT', 'CREDIT'].includes(tx.type)
+    ) {
+      const account = await FinanceProfileModel.getAccountById(
+        tx.accountId, tx.userId
+      );
+
+      if (!account || account.mode !== tx.accountType) {
+        throw new Error('Account not found or unavailable for this mode');
+      }
+
+      await FinanceProfileModel.updateAccountBalance(
+        tx.accountId,
+        tx.type === 'DEBIT' ? Number(tx.amount) : -Number(tx.amount)
+      );
     }
 
     _transactionsStore.delete(id);

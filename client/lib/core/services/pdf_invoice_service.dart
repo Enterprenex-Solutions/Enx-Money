@@ -24,19 +24,13 @@ class PdfInvoiceService {
     final profile = ProfileRepository().profile;
     final bName = (customName != null && customName.trim().isNotEmpty)
         ? customName.trim()
-        : (profile.businessProfile.businessName.trim().isNotEmpty
-            ? profile.businessProfile.businessName.trim()
-            : (profile.fullName.trim().isNotEmpty ? '${profile.fullName.trim()}\'s Enterprise' : 'ENX Money Enterprise'));
+        : profile.businessProfile.businessName.trim();
 
     final bGstin = (customGstin != null && customGstin.trim().isNotEmpty)
         ? customGstin.trim()
-        : ((profile.businessProfile.gstin != null && profile.businessProfile.gstin!.trim().isNotEmpty)
-            ? profile.businessProfile.gstin!.trim()
-            : '36AAACK1234F1Z5');
+        : (profile.businessProfile.gstin ?? '').trim();
 
-    final bAddress = profile.businessProfile.businessAddress.trim().isNotEmpty
-        ? profile.businessProfile.businessAddress.trim()
-        : 'Telangana, India';
+    final bAddress = profile.businessProfile.businessAddress.trim();
 
     final bPhone = profile.mobileNumber.trim().isNotEmpty
         ? profile.mobileNumber.trim()
@@ -61,6 +55,15 @@ class PdfInvoiceService {
     final bGstin = biz['gstin']!;
     final bAddress = biz['address']!;
     final bPhone = biz['phone'];
+    final isGst = invoice.invoiceType == 'GST';
+
+    final detailsIncomplete = bName.isEmpty ||
+        bAddress.isEmpty ||
+        (isGst && bGstin.isEmpty);
+
+    final documentTitle = detailsIncomplete
+        ? 'INVOICE - DETAILS INCOMPLETE'
+        : (isGst ? 'TAX INVOICE' : 'INVOICE');
 
     final pdf = pw.Document();
 
@@ -82,13 +85,14 @@ class PdfInvoiceService {
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
                         pw.Text(
-                          'TAX INVOICE',
+                          documentTitle,
                           style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold, color: PdfColors.teal800),
                         ),
                         pw.SizedBox(height: 3),
-                        pw.Text(bName, style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
-                        pw.Text('GSTIN: $bGstin', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
-                        pw.Text(bAddress, style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+                        pw.Text(bName.isEmpty ? 'Business name not provided' : bName, style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
+                        if (bGstin.isNotEmpty || isGst)
+                          pw.Text(bGstin.isEmpty ? 'GSTIN: Not provided' : 'GSTIN: $bGstin', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
+                        pw.Text(bAddress.isEmpty ? 'Business address not provided' : bAddress, style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
                         if (bPhone != null && bPhone.isNotEmpty)
                           pw.Text('Phone: $bPhone', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
                       ],
@@ -251,7 +255,7 @@ class PdfInvoiceService {
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
-                  pw.Text('Generated securely via ENX Money Enterprise Cloud | GST Compliant', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+                  pw.Text('Generated using ENX Money', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
                   pw.Text('Authorized Signatory', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
                 ],
               ),

@@ -414,7 +414,8 @@ class CustomerModel {
     return list;
   }
 
-  static async addLedgerEntry({ userId, customerId, entryType, amount, paymentMode = 'CASH', description = '', invoiceNumber = '' }) {
+  static async addLedgerEntry({ userId, customerId, entryType, amount, paymentMode = 'CASH', description = '', invoiceNumber = '',
+    initialInvoicePayment = false }) {
     const cust = _customersStore.get(customerId);
     if (!userId || !cust || cust.isActive === false ||
         String(cust.userId) !== String(userId)) {
@@ -424,6 +425,21 @@ class CustomerModel {
     const numAmount = Number(amount);
     if (isNaN(numAmount) || numAmount <= 0) {
       throw new Error('Valid positive amount is required');
+    }
+
+    if (
+      entryType === 'GOT' &&
+      invoiceNumber &&
+      !initialInvoicePayment
+    ) {
+      const InvoiceModel = require('./invoice.model');
+
+      InvoiceModel.validateLinkedPayment({
+        userId,
+        customerId,
+        invoiceNumber,
+        amount: numAmount,
+      });
     }
 
     if (entryType === 'GAVE') {
@@ -467,6 +483,7 @@ class CustomerModel {
           amount: numAmount,
           paymentMode: paymentMode || 'CREDIT',
           note: `Sale to ${cust.name}${description ? ': ' + description : ''}`,
+          status: 'UNPAID',
           referenceType: 'KHATA_SALE',
           referenceId: entryId,
         });
