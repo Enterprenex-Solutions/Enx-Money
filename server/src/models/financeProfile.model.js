@@ -405,7 +405,7 @@ class FinanceProfileModel {
     const isAsset = accountType !== 'Credit Card';
     const balance = Number(data.openingBalance || data.balance) || 0.00;
 
-    const id = `acc_${mode === 'BUSINESS' ? 'b' : 'p'}_${Date.now().toString().slice(-4)}`;
+    const id = `acc_${mode === 'BUSINESS' ? 'b' : 'p'}_${uuidv4()}`;
     const newAcc = {
       id,
       userId,
@@ -630,7 +630,7 @@ class FinanceProfileModel {
     const last4 = data.accountNumberLast4 || (data.accountNumber ? data.accountNumber.slice(-4) : '4821');
     const mode = (data.mode || 'PERSONAL').toUpperCase();
 
-    const id = `acc_upi_${Date.now().toString().slice(-4)}`;
+    const id = `acc_upi_${uuidv4()}`;
     const vpa = data.vpa || data.upiId || `${last4}@enxbank`;
 
     const newAcc = {

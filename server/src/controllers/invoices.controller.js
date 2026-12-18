@@ -50,9 +50,34 @@ class InvoicesController {
 
       const userId = req.user.id;
       const settings = await SettingsModel.getByUserId(userId);
-      const businessName = settings?.business?.registeredBusinessName || 'ENX Money Enterprise';
-      const gstin = settings?.business?.gstin || '36AAACK1234F1Z5';
-      const state = settings?.business?.businessState || 'Telangana';
+      const business = settings?.business || {};
+
+      const businessName =
+        business.registeredBusinessName ||
+        business.businessName || '';
+
+      const gstin = business.gstin || '';
+
+      const state =
+        business.businessState || business.state || '';
+
+      const address = [
+        business.addressLine,
+        business.district,
+        state,
+        business.pincode,
+        business.country,
+      ].filter(Boolean).join(', ');
+
+      const isGst = invoice.invoiceType === 'GST';
+
+      const detailsIncomplete =
+        !businessName || !business.addressLine ||
+        (isGst && !gstin);
+
+      const documentTitle = detailsIncomplete
+        ? 'INVOICE - DETAILS INCOMPLETE'
+        : isGst ? 'TAX INVOICE' : 'INVOICE';
 
       const doc = new PDFDocument({ margin: 40, size: 'A4' });
 
@@ -63,11 +88,17 @@ class InvoicesController {
       doc.pipe(res);
 
       // Header
-      doc.fontSize(22).fillColor('#00695C').text('TAX INVOICE', { align: 'left' });
+      doc.fontSize(22).fillColor('#00695C').text(documentTitle, { align: 'left' });
       doc.moveDown(0.2);
-      doc.fontSize(12).fillColor('#111827').text(businessName);
-      doc.fontSize(10).fillColor('#4B5563').text(`GSTIN: ${gstin}`);
-      doc.text(`State: ${state} • India`);
+      doc.fontSize(12).fillColor('#111827')
+        .text(businessName || 'Business name not provided');
+
+      doc.fontSize(10).fillColor('#4B5563');
+
+      if (gstin) doc.text(`GSTIN: ${gstin}`);
+      else if (isGst) doc.text('GSTIN: Not provided');
+
+      doc.text(address || 'Business address not provided');
       doc.moveDown(0.8);
 
       // Divider
@@ -159,7 +190,7 @@ class InvoicesController {
 
       // Footer
       doc.fontSize(8).fillColor('#9CA3AF').text(
-        'Generated securely via ENX Money Enterprise Cloud • Valid Computer-Generated Tax Document',
+        'Generated using ENX Money',
         40,
         780,
         { align: 'center', width: 515 }

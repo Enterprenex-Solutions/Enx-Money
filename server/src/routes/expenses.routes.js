@@ -1,7 +1,10 @@
 const express = require('express');
 const ExpensesController = require('../controllers/expenses.controller');
 
+const { authenticateToken } = require('../middleware/auth.middleware');
+
 const router = express.Router();
+router.use(authenticateToken);
 
 router.get('/summary', ExpensesController.getExpenseSummary);
 router.get('/categories', ExpensesController.getCategories);

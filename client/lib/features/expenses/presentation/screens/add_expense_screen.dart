@@ -42,6 +42,9 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   String _paymentMode = 'BANK_TRANSFER';
   String _status = 'PAID';
 
+  bool get _accountOptional =>
+      _paymentMode == 'CASH' || _status == 'PENDING';
+
   bool _includeGst = false;
   double _gstRate = 18.0;
 
@@ -76,7 +79,9 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       }
       _selectedAccountId = item.accountId;
       _paymentMode = item.paymentMode;
-      _status = item.status;
+      _status = item.status == 'SETTLED'
+          ? 'PAID'
+          : item.status == 'UNPAID' ? 'PENDING' : item.status;
       _selectedSupplierId = item.supplierId;
       if (item.gstRate != null && item.gstRate! > 0) {
         _includeGst = true;
@@ -116,7 +121,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
             _category = _categories.first;
           }
           _accounts = accs;
-          if (_selectedAccountId == null && _accounts.isNotEmpty) {
+          if (!_accountOptional && _selectedAccountId == null && _accounts.isNotEmpty) {
             _selectedAccountId = _accounts.first.id;
           }
           _suppliers = supps;
@@ -184,7 +189,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     if (!_formKey.currentState!.validate() || _isLoading) return;
 
     final amt = double.tryParse(_amountController.text.trim());
-    if (amt == null || amt <= 0) {
+    if (amt == null || !amt.isFinite || amt <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           backgroundColor: AppColors.error,
@@ -206,7 +211,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
         'amount': amt,
         'category': _category,
         'date': _selectedDate.toIso8601String(),
-        'accountId': _selectedAccountId,
+        'accountId': account?.id,
         'accountName': account?.title ?? account?.bankName,
         'paymentMode': _paymentMode,
         'status': _status,
@@ -457,13 +462,36 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           // Business Account
-                          _buildLabel('Paid from Account *', textSecondary),
+                          _buildLabel(
+                            _accountOptional
+                                ? 'Paid from Account (Optional)'
+                                : 'Paid from Account *',
+                            textSecondary,
+                          ),
                           DropdownButtonFormField<String>(
-                            value: _accounts.any((a) => a.id == _selectedAccountId) ? _selectedAccountId : null,
+                            key: ValueKey('expense-account-$_paymentMode-$_status'),
+                            value: _accounts.any((a) => a.id == _selectedAccountId)
+                                ? _selectedAccountId
+                                : (_accountOptional ? '' : null),
+                            hint: Text(
+                              _accounts.isEmpty
+                                  ? 'No business account available'
+                                  : 'Select account',
+                            ),
                             dropdownColor: cardBg,
                             style: TextStyle(color: textPrimary, fontSize: 14),
                             decoration: _inputDecoration('', borderColor),
-                            items: _accounts.map((acc) {
+                            items: [
+                              if (_accountOptional)
+                                DropdownMenuItem<String>(
+                                  value: '',
+                                  child: Text(
+                                    _status == 'PENDING'
+                                        ? 'No account selected'
+                                        : 'Direct Cash',
+                                  ),
+                                ),
+                              ..._accounts.map((acc) {
                               return DropdownMenuItem<String>(
                                 value: acc.id,
                                 child: Text(
@@ -471,9 +499,15 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               );
-                            }).toList(),
-                            onChanged: (val) => setState(() => _selectedAccountId = val),
-                            validator: (val) => val == null ? 'Please select account' : null,
+                            }),
+                            ],
+                            onChanged: (val) => setState(
+                              () => _selectedAccountId = val == '' ? null : val,
+                            ),
+                            validator: (val) =>
+                                !_accountOptional && (val == null || val.isEmpty)
+                                    ? 'Please select account'
+                                    : null,
                           ),
                           const SizedBox(height: 16),
 
@@ -491,7 +525,14 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                               );
                             }).toList(),
                             onChanged: (val) {
-                              if (val != null) setState(() => _paymentMode = val);
+                              if (val != null) {
+                                setState(() {
+                                  _paymentMode = val;
+                                  if (val == 'CASH') {
+                                    _selectedAccountId = null;
+                                  }
+                                });
+                              }
                             },
                           ),
                           const SizedBox(height: 16),

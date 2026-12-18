@@ -23,7 +23,7 @@ class ExpensesController {
 
   static async getExpenses(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user.id;
       const {
         search,
         category,
@@ -68,7 +68,7 @@ class ExpensesController {
 
   static async getExpenseSummary(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user.id;
       const mode = req.query.mode || 'BUSINESS';
       const summary = await TransactionModel.getExpenseSummary(userId, mode);
 
@@ -84,7 +84,7 @@ class ExpensesController {
 
   static async getExpenseById(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user.id;
       const { id } = req.params;
       const tx = await TransactionModel.findById(id);
 
@@ -104,7 +104,7 @@ class ExpensesController {
 
   static async createExpense(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user.id;
       const {
         title,
         note,
@@ -128,7 +128,7 @@ class ExpensesController {
         mode = 'BUSINESS',
       } = req.body;
 
-      if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) {
+      if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
         return res.status(400).json({ success: false, message: 'Valid positive amount is required' });
       }
 
@@ -155,16 +155,18 @@ class ExpensesController {
         calcSgst = Number((calcTotalGst / 2).toFixed(2));
       }
 
-      // Double-entry accounting: Deduct expense amount from source account and settle
-      const settledStatus = (status === 'PAID' || status === 'SETTLED') ? 'SETTLED' : status;
-      let updatedAccount = null;
-      if (accountId && (settledStatus === 'SETTLED' || settledStatus === 'PAID')) {
-        try {
-          updatedAccount = await FinanceProfileModel.updateAccountBalance(accountId, -amtNum);
-        } catch (balErr) {
-          console.warn('[ExpensesController] Balance update notice:', balErr.message);
-        }
+      const normalizedStatus = String(status).toUpperCase();
+
+      if (!['PAID', 'SETTLED', 'PENDING', 'UNPAID'].includes(normalizedStatus)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid expense payment status',
+        });
       }
+
+      const settledStatus = ['PAID', 'SETTLED'].includes(normalizedStatus)
+        ? 'SETTLED'
+        : normalizedStatus;
 
       const tx = await TransactionModel.create({
         userId,
@@ -191,9 +193,15 @@ class ExpensesController {
         receiptUrl: receiptUrl || null,
       });
 
+      const updatedAccount = accountId && settledStatus === 'SETTLED'
+        ? await FinanceProfileModel.getAccountById(accountId, userId)
+        : null;
+
       return res.status(201).json({
         success: true,
-        message: 'Business expense recorded and settled successfully',
+        message: settledStatus === 'SETTLED'
+          ? 'Business expense recorded and settled successfully'
+          : 'Pending expense recorded successfully',
         data: {
           ...tx,
           status: settledStatus,
@@ -208,27 +216,34 @@ class ExpensesController {
 
   static async updateExpense(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user.id;
       const { id } = req.params;
 
       const tx = await TransactionModel.findById(id);
-      if (!tx || String(tx.userId) !== String(userId)) {
+      if (!tx || String(tx.userId) !== String(userId) || tx.type !== 'DEBIT') {
         return res.status(404).json({ success: false, message: 'Expense not found' });
       }
 
       const updates = { ...req.body };
       if (updates.amount !== undefined) {
-        if (isNaN(Number(updates.amount)) || Number(updates.amount) <= 0) {
+        if (!Number.isFinite(Number(updates.amount)) || Number(updates.amount) <= 0) {
           return res.status(400).json({ success: false, message: 'Valid positive amount is required' });
         }
         updates.amount = Number(updates.amount);
-        const diff = updates.amount - Number(tx.amount);
-        if (diff !== 0 && tx.accountId) {
-          try {
-            await FinanceProfileModel.updateAccountBalance(tx.accountId, -diff);
-          } catch (e) {
-            console.warn('[ExpensesController] update balance error:', e.message);
-          }
+      }
+
+      if (updates.status !== undefined) {
+        updates.status = String(updates.status).toUpperCase();
+
+        if (!['PAID', 'SETTLED', 'PENDING', 'UNPAID'].includes(updates.status)) {
+          return res.status(400).json({
+            success: false,
+            message: 'Invalid expense payment status',
+          });
+        }
+
+        if (updates.status === 'PAID') {
+          updates.status = 'SETTLED';
         }
       }
 
@@ -251,25 +266,17 @@ class ExpensesController {
 
   static async deleteExpense(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user.id;
       const { id } = req.params;
 
       const tx = await TransactionModel.findById(id);
-      if (!tx || String(tx.userId) !== String(userId)) {
+      if (!tx || String(tx.userId) !== String(userId) || tx.type !== 'DEBIT') {
         return res.status(404).json({ success: false, message: 'Expense not found' });
       }
 
       const deleted = await TransactionModel.delete(id, userId);
       if (!deleted) {
         return res.status(404).json({ success: false, message: 'Expense not found' });
-      }
-
-      if (tx.accountId && tx.amount) {
-        try {
-          await FinanceProfileModel.updateAccountBalance(tx.accountId, Number(tx.amount));
-        } catch (e) {
-          console.warn('[ExpensesController] refund balance error:', e.message);
-        }
       }
 
       return res.status(200).json({
