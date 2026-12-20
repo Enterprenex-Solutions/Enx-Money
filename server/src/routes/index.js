@@ -156,6 +156,10 @@ router.use(['/workforce', '/v1/workforce'], workforceRoutes);
 const portalRoutes = require('./portal.routes');
 router.use(['/portal', '/v1/portal'], portalRoutes);
 
+// 21. BBPS Mobile Recharge & Gas Bill Payment
+const bbpsRoutes = require('./bbps.routes');
+router.use(['/bbps', '/v1/bbps'], bbpsRoutes);
+
 module.exports = router;
 
 
