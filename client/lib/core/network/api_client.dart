@@ -247,7 +247,16 @@ class ApiClient {
     String endpoint, {
     Map<String, dynamic>? body,
   }) async {
-    final candidateBases = _getCandidateUrls();
+    const bbpsQaEnabled = bool.fromEnvironment(
+      'BBPS_QA_ENABLED',
+      defaultValue: false,
+    );
+
+    const qaBaseUrl = 'http://127.0.0.1:5050/api/v1';
+
+    final candidateBases = bbpsQaEnabled
+        ? <String>[qaBaseUrl]
+        : _getCandidateUrls();
     ApiException? lastApiException;
     dynamic lastError;
 
