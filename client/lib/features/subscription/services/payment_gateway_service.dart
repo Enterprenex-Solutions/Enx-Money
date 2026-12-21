@@ -122,13 +122,26 @@ class PaymentGatewayService {
 
     if (!context.mounted) return false;
 
+    if (checkoutData.simulated ||
+        checkoutData.orderId.isEmpty ||
+        checkoutData.razorpayKey.isEmpty ||
+        checkoutData.orderId.startsWith('order_sim_') ||
+        checkoutData.razorpayKey.startsWith('rzp_test_sim')) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Live checkout unavailable for this payment order.',
+          ),
+        ),
+      );
+      return false;
+    }
+
     final completer = Completer<bool>();
 
     // 2. Prepare Razorpay Native SDK Checkout Options
     final options = <String, dynamic>{
-      'key': checkoutData.razorpayKey.isNotEmpty
-          ? checkoutData.razorpayKey
-          : 'rzp_live_ThjlhbHvQ4iaQV',
+      'key': checkoutData.razorpayKey,
       'amount': checkoutData.amountInPaise,
       'currency': checkoutData.currency,
       'name': 'ENX Money',

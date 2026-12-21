@@ -249,9 +249,9 @@ void main() {
       // 2. Verify Primary CTA: Direct UPI Intent
       expect(find.text('Direct UPI Intent (GPay / PhonePe / Paytm)'), findsOneWidget);
 
-      // 3. Verify Secondary CTA: Pay via Gateway (Cards / NetBanking / AutoPay)
-      expect(find.textContaining('via Gateway (Cards / NetBanking / AutoPay)'), findsOneWidget);
-      expect(find.text('Pay ₹234.82 via Gateway (Cards / NetBanking / AutoPay)'), findsOneWidget);
+      // 3. Verify Secondary CTA: Pay via Gateway (Cards / NetBanking)
+      expect(find.textContaining('via Gateway (Cards / NetBanking)'), findsOneWidget);
+      expect(find.text('Pay ₹234.82 via Gateway (Cards / NetBanking)'), findsOneWidget);
     });
   });
 }

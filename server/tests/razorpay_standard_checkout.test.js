@@ -1,9 +1,13 @@
+process.env.RAZORPAY_PROVIDER = 'simulator';
+process.env.RAZORPAY_KEY_ID = 'rzp_test_sim_local';
+process.env.RAZORPAY_KEY_SECRET = 'local_qa_dummy_secret';
+
 const request = require('supertest');
 const crypto = require('crypto');
 const app = require('../src/app');
 
 describe('Razorpay Standard Web Checkout Integration', () => {
-  const testKeySecret = process.env.RAZORPAY_KEY_SECRET || 'obTkTnLgWoM2bkq35zhUY7Og';
+  const testKeySecret = process.env.RAZORPAY_KEY_SECRET;
 
   describe('STEP 1: POST /api/create-order', () => {
     test('Rejects request if amount is missing or invalid', async () => {
@@ -82,7 +86,8 @@ describe('Razorpay Standard Web Checkout Integration', () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.message).toMatch(/verified successfully/i);
-      expect(res.body.status).toBe('PAID');
+      expect(res.body.status).toBe('SIMULATED');
+      expect(res.body._simulated).toBe(true);
     });
   });
 

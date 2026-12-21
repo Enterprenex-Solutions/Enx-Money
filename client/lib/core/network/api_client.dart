@@ -254,9 +254,11 @@ class ApiClient {
 
     const qaBaseUrl = 'http://127.0.0.1:5050/api/v1';
 
-    final candidateBases = bbpsQaEnabled
-        ? <String>[qaBaseUrl]
-        : _getCandidateUrls();
+    final candidateBases = ApiConfig.subscriptionQaEnabled
+        ? <String>[ApiConfig.subscriptionQaBaseUrl]
+        : bbpsQaEnabled
+            ? <String>[qaBaseUrl]
+            : _getCandidateUrls();
     ApiException? lastApiException;
     dynamic lastError;
 
@@ -269,7 +271,11 @@ class ApiClient {
 
     for (final base in candidateBases) {
       String sanitizedEndpoint = endpoint;
-      if (base.endsWith('/api') && sanitizedEndpoint.startsWith('/api/')) {
+      if (base.endsWith('/api/v1') &&
+          sanitizedEndpoint.startsWith('/api/v1/')) {
+        sanitizedEndpoint = sanitizedEndpoint.substring(7);
+      } else if (base.endsWith('/api') &&
+          sanitizedEndpoint.startsWith('/api/')) {
         sanitizedEndpoint = sanitizedEndpoint.substring(4);
       }
       final url = Uri.parse('$base$sanitizedEndpoint');

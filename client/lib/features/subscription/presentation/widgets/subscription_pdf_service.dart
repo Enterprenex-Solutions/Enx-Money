@@ -1,3 +1,4 @@
+import '../../../../core/network/api_config.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb, Uint8List;
 import 'package:flutter/material.dart';
@@ -88,7 +89,7 @@ class SubscriptionPdfService {
                       crossAxisAlignment: pw.CrossAxisAlignment.end,
                       children: [
                         pw.Text(
-                          'TAX INVOICE',
+                          ApiConfig.subscriptionQaEnabled ? 'QA TEST INVOICE' : 'TAX INVOICE',
                           style: pw.TextStyle(
                             color: PdfColors.white,
                             fontSize: 16,
@@ -103,7 +104,7 @@ class SubscriptionPdfService {
                             borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
                           ),
                           child: pw.Text(
-                            'PAID / CONFIRMED',
+                            ApiConfig.subscriptionQaEnabled ? 'SIMULATED PAYMENT' : invoice.status,
                             style: pw.TextStyle(
                               color: PdfColors.white,
                               fontSize: 9,
@@ -349,13 +350,13 @@ class SubscriptionPdfService {
                           children: [
                             _buildInfoPair('Merchant / Business', 'ENX Money (Enterprenex Solutions Pvt Ltd)'),
                             _buildInfoPair('GSTIN', settle.gstin ?? '27AARCP9260R1Z2'),
-                            _buildInfoPair('Payment Processor', 'Razorpay / PCI-DSS Level 1 Encrypted'),
+                            _buildInfoPair('Payment Processor', ApiConfig.subscriptionQaEnabled ? 'Local QA Simulator' : 'Razorpay'),
                           ],
                         ),
                         pw.Column(
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
-                            _buildInfoPair('Settlement Status', 'VERIFIED & SETTLED TO ENX MONEY'),
+                            _buildInfoPair('Settlement Status', ApiConfig.subscriptionQaEnabled ? 'NO REAL MONEY TRANSFERRED' : 'Settlement not confirmed by this invoice'),
                             _buildInfoPair('Support Email', 'support@enxmoney.com'),
                             _buildInfoPair('Official Website', 'https://enxmoney.com'),
                           ],
@@ -377,11 +378,11 @@ class SubscriptionPdfService {
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
                       pw.Text(
-                        '1. Subscription payments are non-refundable once activated.',
+                        ApiConfig.subscriptionQaEnabled ? '1. Test document only. Not valid for accounting or tax claims.' : '1. Refunds are subject to the applicable refund policy.',
                         style: pw.TextStyle(color: PdfColor.fromHex('94A3B8'), fontSize: 7.5),
                       ),
                       pw.Text(
-                        '2. This is a computer-generated tax invoice and requires no physical signature.',
+                        ApiConfig.subscriptionQaEnabled ? '2. Generated using simulated QA transaction data.' : '2. Computer-generated invoice.',
                         style: pw.TextStyle(color: PdfColor.fromHex('94A3B8'), fontSize: 7.5),
                       ),
                       pw.Text(

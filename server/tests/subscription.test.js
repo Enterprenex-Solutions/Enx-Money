@@ -1,3 +1,11 @@
+process.env.RAZORPAY_PROVIDER = 'simulator';
+process.env.RAZORPAY_KEY_ID = 'rzp_test_sim_local';
+process.env.RAZORPAY_KEY_SECRET = 'local_qa_dummy_secret';
+process.env.RAZORPAY_WEBHOOK_SECRET = 'local_qa_webhook_secret';
+
+const crypto = require('crypto');
+const TokenService = require('../src/services/token.service');
+
 /**
  * ENX Money — Subscription & Billing Automated Tests
  * Tests plan seeding, entitlement engine, merchant settlement configuration,
@@ -14,6 +22,22 @@ const { SETTLEMENT_CONFIG } = require('../src/config/settlement.config');
 
 describe('Subscription & Billing Integration Tests', () => {
   beforeAll(async () => {
+    jest.spyOn(TokenService, 'verifyAccessToken')
+      .mockImplementation(async token => {
+        if (!token.startsWith('qa:')) {
+          throw new Error('Invalid QA token');
+        }
+
+        const id = token.slice(3);
+
+        return {
+          sub: id,
+          email: `${id}@example.test`,
+          name: 'QA Subscriber',
+          role: 'user'
+        };
+      });
+
     await subscriptionModel.seedDefaultPlans();
   });
 
@@ -83,33 +107,39 @@ describe('Subscription & Billing Integration Tests', () => {
       user_id: testUserId,
       plan_id: 'plan-pro',
       order_id: orderId,
-      amount: 499,
+      amount: 588.82,
       billing_cycle: 'MONTHLY',
     });
 
-    // Send Webhook payload to activate
+    const raw = JSON.stringify({
+      event: 'payment.captured',
+      payload: {
+        payment: {
+          entity: {
+            id: paymentId,
+            order_id: orderId,
+            amount: 58882,
+            currency: 'INR',
+            status: 'captured',
+            method: 'upi'
+          }
+        }
+      }
+    });
+
+    const signature = crypto
+      .createHmac(
+        'sha256',
+        process.env.RAZORPAY_WEBHOOK_SECRET
+      )
+      .update(raw)
+      .digest('hex');
+
     const res = await request(app)
       .post('/api/v1/subscription/webhook')
-      .send({
-        event: 'payment.captured',
-        payload: {
-          payment: {
-            entity: {
-              id: paymentId,
-              order_id: orderId,
-              amount: 49900,
-              currency: 'INR',
-              status: 'captured',
-              method: 'upi',
-              notes: {
-                user_id: testUserId,
-                plan_id: 'plan-pro',
-                billing_cycle: 'MONTHLY',
-              },
-            },
-          },
-        },
-      });
+      .set('Content-Type', 'application/json')
+      .set('X-Razorpay-Signature', signature)
+      .send(raw);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
@@ -138,7 +168,8 @@ describe('Subscription & Billing Integration Tests', () => {
     });
 
     const res = await request(app)
-      .get(`/api/v1/subscription/invoices/${inv.id}/pdf`);
+      .get(`/api/v1/subscription/invoices/${inv.id}/pdf`)
+      .set('Authorization', 'Bearer qa:user-invoice-test');
 
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toBe('application/pdf');
@@ -149,6 +180,7 @@ describe('Subscription & Billing Integration Tests', () => {
     // Advanced/Business plan ₹1,999 + 18% GST (₹359.82) = ₹2,358.82
     const res = await request(app)
       .post('/api/v1/payment/create-order')
+      .set('Authorization', 'Bearer qa:usr_business_test_01')
       .send({
         plan_id: 'plan-business',
         billing_cycle: 'MONTHLY',
@@ -183,10 +215,14 @@ describe('Subscription & Billing Integration Tests', () => {
 
     const res = await request(app)
       .post('/api/v1/payment/verify')
+      .set('Authorization', `Bearer qa:${testUserId}`)
       .send({
         order_id: orderId,
         payment_id: paymentId,
-        signature: 'sim_sig_verified_hash',
+        signature: crypto
+          .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+          .update(`${orderId}|${paymentId}`)
+          .digest('hex'),
         plan_id: 'plan-business',
         billing_cycle: 'MONTHLY',
         user_id: testUserId,
