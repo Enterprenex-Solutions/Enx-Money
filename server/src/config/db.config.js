@@ -223,6 +223,7 @@ async function initDb() {
       user: dbUser,
       password: dbPassword,
       database: dbName,
+      timezone: process.env.DB_TIMEZONE || 'local',
       waitForConnections: true,
       connectionLimit: config.DB.CONNECTION_LIMIT,
       queueLimit: 0,
@@ -888,9 +889,70 @@ async function createTables() {
 /**
  * Execute a SQL query
  */
+const subscriptionTransactionContext =
+  new (require('async_hooks').AsyncLocalStorage)();
+
+let subscriptionTransactionTail = Promise.resolve();
+
+async function withSubscriptionTransaction(callback) {
+  if (isConnected()) {
+    const connection = await pool.getConnection();
+
+    try {
+      await connection.beginTransaction();
+
+      const result = await subscriptionTransactionContext.run(
+        connection,
+        callback
+      );
+
+      await connection.commit();
+      return result;
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  }
+
+  // Serial execution and rollback for local QA storage.
+  const task = subscriptionTransactionTail.then(async () => {
+    const keys = [
+      'subscriptionPayments',
+      'subscriptions',
+      'subscriptionInvoices'
+    ];
+
+    const snapshots = keys.map(key => [
+      key, new Map(inMemoryStore[key])
+    ]);
+
+    try {
+      return await callback();
+    } catch (error) {
+      for (const [key, snapshot] of snapshots) {
+        inMemoryStore[key].clear();
+
+        for (const [id, value] of snapshot) {
+          inMemoryStore[key].set(id, value);
+        }
+      }
+
+      throw error;
+    }
+  });
+
+  subscriptionTransactionTail = task.catch(() => {});
+  return task;
+}
+
 async function query(sql, params) {
   if (pool && !isInMemoryFallback) {
-    const [results] = await pool.query(sql, params);
+    const executor =
+      subscriptionTransactionContext.getStore() || pool;
+
+    const [results] = await executor.query(sql, params);
     return results;
   }
   throw new Error('Database pool not connected');
@@ -904,6 +966,7 @@ function isConnected() {
 }
 
 module.exports = {
+  withSubscriptionTransaction,
   initDb,
   query,
   isConnected,

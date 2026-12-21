@@ -154,7 +154,14 @@ app.use(
 );
 
 // 3. Request Parsers & Idempotency
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({
+  limit: '10mb',
+  verify(req, res, buffer) {
+    if (/webhook/i.test(req.originalUrl || req.url)) {
+      req.rawBody = Buffer.from(buffer);
+    }
+  }
+}));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(idempotencyMiddleware);
 

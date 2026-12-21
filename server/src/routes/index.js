@@ -130,18 +130,19 @@ router.post(['/subscription/webhook', '/v1/subscription/webhook'], subscriptionC
 
 // 18. Payment Gateway SDK Integration (Razorpay Standard & Subscriptions)
 const paymentCtrl = require('../controllers/payment.controller');
+const subscriptionAuthenticate = require('../middleware/auth.middleware').authenticate;
 const paymentRoutes = require('./payment.routes');
 
 router.post(['/create-order', '/v1/create-order'], (req, res, next) => {
-  if (req.body && req.body.plan_id) {
-    return subscriptionCtrl.checkout(req, res, next);
+  if (req.body && (req.body.plan_id || req.body.planId)) {
+    return subscriptionAuthenticate(req, res, () => subscriptionCtrl.checkout(req, res, next));
   }
   return paymentCtrl.createOrder(req, res, next);
 });
 
 router.post(['/verify-payment', '/v1/verify-payment'], (req, res, next) => {
-  if (req.body && req.body.plan_id) {
-    return subscriptionCtrl.verifyPayment(req, res, next);
+  if (req.body && (req.body.plan_id || req.body.planId)) {
+    return subscriptionAuthenticate(req, res, () => subscriptionCtrl.verifyPayment(req, res, next));
   }
   return paymentCtrl.verifyPayment(req, res, next);
 });

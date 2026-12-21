@@ -289,7 +289,10 @@ class _PricingScreenState extends State<PricingScreen> with TickerProviderStateM
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(plan.displayName,
                               style: TextStyle(
@@ -298,7 +301,6 @@ class _PricingScreenState extends State<PricingScreen> with TickerProviderStateM
                               ),
                             ),
                             if (isPro) ...[
-                              const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                 decoration: BoxDecoration(
@@ -309,7 +311,6 @@ class _PricingScreenState extends State<PricingScreen> with TickerProviderStateM
                               ),
                             ],
                             if (isCurrentPlan) ...[
-                              const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                 decoration: BoxDecoration(
