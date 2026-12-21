@@ -6,10 +6,10 @@ const express = require('express');
 const router = express.Router();
 const paymentCtrl = require('../controllers/payment.controller');
 const subscriptionCtrl = require('../controllers/subscription.controller');
-const { optionalAuth } = require('../middleware/auth.middleware');
+const { authenticate } = require('../middleware/auth.middleware');
 
 // 1. Create order for Payment Gateway checkout SDK (Razorpay Standard & Subscriptions)
-router.post(['/create-order', '/order', '/orders'], optionalAuth, (req, res, next) => {
+router.post(['/create-order', '/order', '/orders'], authenticate, (req, res, next) => {
   if (req.body && req.body.plan_id) {
     return subscriptionCtrl.checkout(req, res, next);
   }
@@ -17,7 +17,7 @@ router.post(['/create-order', '/order', '/orders'], optionalAuth, (req, res, nex
 });
 
 // 2. Server-side payment signature verification
-router.post(['/verify-payment', '/verify'], optionalAuth, (req, res, next) => {
+router.post(['/verify-payment', '/verify'], authenticate, (req, res, next) => {
   if (req.body && req.body.plan_id) {
     return subscriptionCtrl.verifyPayment(req, res, next);
   }
@@ -25,8 +25,8 @@ router.post(['/verify-payment', '/verify'], optionalAuth, (req, res, next) => {
 });
 
 // 3. Explicit Subscription checkout & verification routes
-router.post('/subscription/create-order', optionalAuth, subscriptionCtrl.checkout);
-router.post('/subscription/verify', optionalAuth, subscriptionCtrl.verifyPayment);
+router.post('/subscription/create-order', authenticate, subscriptionCtrl.checkout);
+router.post('/subscription/verify', authenticate, subscriptionCtrl.verifyPayment);
 
 
 // 4. Payment capture webhook listener

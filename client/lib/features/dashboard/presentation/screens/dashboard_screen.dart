@@ -145,43 +145,44 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+// Commenting _refetchDasboardMetrics() as it works as a normal refresh would work
   /// Trigger background refetch of metrics without unmounting or resetting screen
-  Future<void> _refetchDashboardMetrics() async {
-    try {
-      final metricsFuture = _dashboardRepo.getMetrics(fallbackReceivable: _totalReceivable);
-      final kpiFuture = _analyticsRepo.getKpi(profileType: 'business');
-      final custFuture = _customersRepo.getCustomers(search: _searchController.text.trim());
+  // Future<void> _refetchDashboardMetrics() async {
+  //   try {
+  //     final metricsFuture = _dashboardRepo.getMetrics(fallbackReceivable: _totalReceivable);
+  //     final kpiFuture = _analyticsRepo.getKpi(profileType: 'business');
+  //     final custFuture = _customersRepo.getCustomers(search: _searchController.text.trim());
 
-      final results = await Future.wait([metricsFuture, kpiFuture, custFuture]);
-      final metrics = results[0] as DashboardMetrics;
-      final kpi = results[1] as KpiSummary;
-      final res = results[2] as CustomersResult;
+  //     final results = await Future.wait([metricsFuture, kpiFuture, custFuture]);
+  //     final metrics = results[0] as DashboardMetrics;
+  //     final kpi = results[1] as KpiSummary;
+  //     final res = results[2] as CustomersResult;
 
-      final effectiveMetrics = (metrics.sales == 0.0 && res.totalReceivable > 0.0)
-          ? DashboardMetrics(
-              totalBusinessBalance: res.totalReceivable,
-              totalInflow: res.totalReceivable,
-              totalOutflow: metrics.totalOutflow,
-              sales: res.totalReceivable,
-              expenses: metrics.expenses,
-              netProfit: res.totalReceivable - metrics.expenses,
-              outstandingReceivables: res.totalReceivable,
-              outstandingPayables: kpi.outstandingPayables,
-              bankLedgerTotal: metrics.bankLedgerTotal,
-            )
-          : metrics;
+  //     final effectiveMetrics = (metrics.sales == 0.0 && res.totalReceivable > 0.0)
+  //         ? DashboardMetrics(
+  //             totalBusinessBalance: res.totalReceivable,
+  //             totalInflow: res.totalReceivable,
+  //             totalOutflow: metrics.totalOutflow,
+  //             sales: res.totalReceivable,
+  //             expenses: metrics.expenses,
+  //             netProfit: res.totalReceivable - metrics.expenses,
+  //             outstandingReceivables: res.totalReceivable,
+  //             outstandingPayables: kpi.outstandingPayables,
+  //             bankLedgerTotal: metrics.bankLedgerTotal,
+  //           )
+  //         : metrics;
 
-      if (mounted) {
-        setState(() {
-          _dashboardMetrics = effectiveMetrics;
-          _kpiSummary = kpi;
-          _customers = res.customers;
-          _totalReceivable = res.totalReceivable;
-          _totalPayable = kpi.outstandingPayables;
-        });
-      }
-    } catch (_) {}
-  }
+  //     if (mounted) {
+  //       setState(() {
+  //         _dashboardMetrics = effectiveMetrics;
+  //         _kpiSummary = kpi;
+  //         _customers = res.customers;
+  //         _totalReceivable = res.totalReceivable;
+  //         _totalPayable = kpi.outstandingPayables;
+  //       });
+  //     }
+  //   } catch (_) {}
+  // }
 
   Future<void> _checkPendingDeviceApprovals() async {
     try {
@@ -614,12 +615,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
         const SizedBox(width: 8),
 
         // Right side: Refresh icon
+        // IconButton(
+        //   visualDensity: VisualDensity.compact,
+        //   icon: Icon(Icons.refresh_rounded, color: secondaryText, size: 22),
+        //   onPressed: _refetchDashboardMetrics,
+        //   tooltip: 'Refresh',
+        // ),
+
+        // Right Side: Wallet Icon
         IconButton(
           visualDensity: VisualDensity.compact,
-          icon: Icon(Icons.refresh_rounded, color: secondaryText, size: 22),
-          onPressed: _refetchDashboardMetrics,
-          tooltip: 'Refresh',
-        ),
+          icon: Icon(Icons.account_balance_wallet_rounded, color: secondaryText, size: 22),
+          onPressed: () => Navigator.pushNamed(context, '/digital-wallet'),
+          tooltip: 'Wallet',
+        )
       ],
     );
   }
