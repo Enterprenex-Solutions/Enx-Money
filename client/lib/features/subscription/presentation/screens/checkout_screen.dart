@@ -82,6 +82,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     });
 
     try {
+      var qaOrderCreated = false;
       final success = await PaymentGatewayService.startSubscriptionCheckout(
         context: context,
         plan: widget.plan,
@@ -89,11 +90,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         discount: _discountAmount,
         couponCode: _couponValid ? _couponCtrl.text.trim() : null,
         isUpiIntentOnly: isUpiIntentOnly,
+        onQaOrderCreated: (_) => qaOrderCreated = true,
       );
 
       if (success == true && mounted) {
         Navigator.of(context).pop(true);
-      } else if (mounted) {
+      } else if (mounted && !qaOrderCreated) {
         setState(() {
           _errorMessage = 'Transaction cancelled or failed. Please try again.';
         });
@@ -414,7 +416,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             Flexible(
                               child: Text(
                                 ApiConfig.subscriptionQaEnabled
-                                    ? 'Test UPI checkout'
+                                    ? 'Create QA UPI order'
                                     : 'Direct UPI Intent (GPay / PhonePe / Paytm)',
                                 softWrap: true,
                                 textAlign: TextAlign.center,
@@ -453,7 +455,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         widget.plan.isFree
                             ? 'Get Started Free'
                             : (ApiConfig.subscriptionQaEnabled
-                                ? 'Test Gateway Checkout'
+                                ? 'Create QA gateway order'
                                 : 'Pay ₹${_fmt.format(_finalAmount * 1.18)} via Gateway (Cards / NetBanking)'),
                         textAlign: TextAlign.center,
                         style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),

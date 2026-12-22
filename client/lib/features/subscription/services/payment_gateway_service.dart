@@ -1,3 +1,4 @@
+import '../../../core/network/api_config.dart';
 // ENX Money — Real Payment Gateway Checkout Service
 // Production Payment Gateway Integration via Razorpay Native SDK
 
@@ -77,6 +78,7 @@ class PaymentGatewayService {
     String? couponCode,
     bool isUpiIntentOnly = false,
     VoidCallback? onSuccess,
+    ValueChanged<String>? onQaOrderCreated,
   }) async {
     final messenger = ScaffoldMessenger.of(context);
 
@@ -121,6 +123,20 @@ class PaymentGatewayService {
     }
 
     if (!context.mounted) return false;
+
+    if (ApiConfig.subscriptionQaEnabled &&
+        checkoutData.simulated &&
+        checkoutData.orderId.startsWith('order_sim_')) {
+      onQaOrderCreated?.call(checkoutData.orderId);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'QA order created. Awaiting simulated payment confirmation.',
+          ),
+        ),
+      );
+      return false;
+    }
 
     if (checkoutData.simulated ||
         checkoutData.orderId.isEmpty ||

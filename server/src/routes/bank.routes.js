@@ -1,21 +1,21 @@
 const express = require('express');
-const BankController = require('../controllers/bank.controller');
+const { authenticateToken } = require('../middleware/auth.middleware');
 
 const router = express.Router();
 
-// 1-Step Backend Launch: Initiates Setu AA consent and returns redirectUrl
-router.post('/initiate-consent', BankController.initiateConsent);
+router.use(authenticateToken);
 
-// Complete Setu AA consent and link account
-router.post('/complete-consent', BankController.completeConsent);
+function providerUnavailable(req, res) {
+  return res.status(501).json({
+    success: false,
+    message: 'Bank linking requires verified payment provider integration.',
+  });
+}
 
-// Automated Setu AA Pre-built Webview SDK Simulator
-router.get('/setu-webview', BankController.renderSetuWebview);
-
-// Real SMS OTP generation via Setu AA / SMS Gateway
-router.post('/send-otp', BankController.sendOtp);
-
-// Strict OTP submission & bank account verification
-router.post('/verify-otp', BankController.verifyOtp);
+router.post('/initiate-consent', providerUnavailable);
+router.post('/complete-consent', providerUnavailable);
+router.get('/setu-webview', providerUnavailable);
+router.post('/send-otp', providerUnavailable);
+router.post('/verify-otp', providerUnavailable);
 
 module.exports = router;
