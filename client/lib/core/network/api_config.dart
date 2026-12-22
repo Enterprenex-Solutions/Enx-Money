@@ -28,7 +28,20 @@ class ApiConfig {
   ///   3. Public Cloud HTTPS (enxmoney.enterprenex.solutions)
   ///   4. Developer LAN IP (for local Wi-Fi debugging)
   ///   5. Android Emulator loopback (10.0.2.2)
+  static const bool subscriptionQaEnabled =
+      bool.fromEnvironment(
+        'SUBSCRIPTION_QA_ENABLED',
+        defaultValue: false,
+      );
+
+  static const String subscriptionQaBaseUrl =
+      'http://127.0.0.1:5051/api/v1';
+
   static List<String> get candidateBaseUrls {
+    if (subscriptionQaEnabled) {
+      return [subscriptionQaBaseUrl];
+    }
+
     final list = <String>[];
 
     // In production release builds, strictly use the HTTPS cloud endpoint or explicit --dart-define
@@ -96,6 +109,10 @@ class ApiConfig {
 
   /// Default active base URL
   static String get baseUrl {
+    if (subscriptionQaEnabled) {
+      return subscriptionQaBaseUrl;
+    }
+
     if (_envBaseUrl.isNotEmpty) {
       return _normalizeUrl(_envBaseUrl);
     }
@@ -143,6 +160,7 @@ class ApiConfig {
   static const String kycStatus = '/finance/kyc/status';
   static const String logout = '/auth/logout';
   static const String deleteAccount = '/users/account';
+  static const String requestAccountDeletion = '/users/request-deletion';
 
   // Security Questions endpoints
   static const String securityQuestionsCatalog = '/auth/security-questions';

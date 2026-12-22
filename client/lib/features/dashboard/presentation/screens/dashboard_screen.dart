@@ -1,3 +1,4 @@
+import '../../../bbps/presentation/screens/bbps_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/constants/app_colors.dart';
@@ -6,8 +7,6 @@ import '../../../customers/data/customers_repository.dart';
 import '../../../customers/models/customer_model.dart';
 import '../../../customers/presentation/screens/customer_profile_screen.dart';
 import '../../../../core/utils/reminder_launcher.dart';
-import '../../../analytics/data/analytics_repository.dart';
-import '../../../analytics/models/kpi_summary_model.dart';
 import '../../../../core/services/data_sync_service.dart';
 import '../../../customers/presentation/widgets/customer_search_modal.dart';
 import '../../../customers/presentation/screens/customers_screen.dart';
@@ -35,7 +34,6 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   final CustomersRepository _customersRepo = CustomersRepository();
   final AuthRepository _authRepo = AuthRepository();
-  final AnalyticsRepository _analyticsRepo = AnalyticsRepository();
   final DashboardRepository _dashboardRepo = DashboardRepository();
   final TextEditingController _searchController = TextEditingController();
   final NumberFormat _currencyFormat = NumberFormat('#,##,##0.00', 'en_IN');
@@ -52,7 +50,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   List<CustomerModel> _customers = [];
-  KpiSummary _kpiSummary = KpiSummary.empty();
   DashboardMetrics _dashboardMetrics = DashboardMetrics.empty();
   double _totalReceivable = 0.00;
   double _totalPayable = 0.00;
@@ -102,38 +99,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final custFuture = _customersRepo.getCustomers(
         search: _searchController.text.trim(),
       );
-      final kpiFuture = _analyticsRepo.getKpi(
-        profileType: 'business',
-      );
       final metricsFuture = _dashboardRepo.getMetrics();
 
-      final results = await Future.wait([custFuture, kpiFuture, metricsFuture]);
+      final results = await Future.wait([custFuture, metricsFuture]);
       final res = results[0] as CustomersResult;
-      final kpi = results[1] as KpiSummary;
-      final metrics = results[2] as DashboardMetrics;
+      final metrics = results[1] as DashboardMetrics;
 
       // Ensure fallback if metrics.sales is 0 but customer totalReceivable > 0
-      final effectiveMetrics = (metrics.sales == 0.0 && res.totalReceivable > 0.0)
-          ? DashboardMetrics(
-              totalBusinessBalance: res.totalReceivable,
-              totalInflow: res.totalReceivable,
-              totalOutflow: metrics.totalOutflow,
-              sales: res.totalReceivable,
-              expenses: metrics.expenses,
-              netProfit: res.totalReceivable - metrics.expenses,
-              outstandingReceivables: res.totalReceivable,
-              outstandingPayables: kpi.outstandingPayables,
-              bankLedgerTotal: metrics.bankLedgerTotal,
-            )
-          : metrics;
+      final effectiveMetrics = metrics;
 
       if (mounted) {
         setState(() {
           _customers = res.customers;
-          _kpiSummary = kpi;
           _dashboardMetrics = effectiveMetrics;
-          _totalReceivable = res.totalReceivable;
-          _totalPayable = kpi.outstandingPayables;
+          _totalReceivable = metrics.outstandingReceivables;
+          _totalPayable = metrics.outstandingPayables;
           _isLoading = false;
         });
 
@@ -149,35 +129,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _refetchDashboardMetrics() async {
     try {
       final metricsFuture = _dashboardRepo.getMetrics(fallbackReceivable: _totalReceivable);
-      final kpiFuture = _analyticsRepo.getKpi(profileType: 'business');
       final custFuture = _customersRepo.getCustomers(search: _searchController.text.trim());
 
-      final results = await Future.wait([metricsFuture, kpiFuture, custFuture]);
+      final results = await Future.wait([metricsFuture, custFuture]);
       final metrics = results[0] as DashboardMetrics;
-      final kpi = results[1] as KpiSummary;
-      final res = results[2] as CustomersResult;
+      final res = results[1] as CustomersResult;
 
-      final effectiveMetrics = (metrics.sales == 0.0 && res.totalReceivable > 0.0)
-          ? DashboardMetrics(
-              totalBusinessBalance: res.totalReceivable,
-              totalInflow: res.totalReceivable,
-              totalOutflow: metrics.totalOutflow,
-              sales: res.totalReceivable,
-              expenses: metrics.expenses,
-              netProfit: res.totalReceivable - metrics.expenses,
-              outstandingReceivables: res.totalReceivable,
-              outstandingPayables: kpi.outstandingPayables,
-              bankLedgerTotal: metrics.bankLedgerTotal,
-            )
-          : metrics;
+      final effectiveMetrics = metrics;
 
       if (mounted) {
         setState(() {
           _dashboardMetrics = effectiveMetrics;
-          _kpiSummary = kpi;
           _customers = res.customers;
-          _totalReceivable = res.totalReceivable;
-          _totalPayable = kpi.outstandingPayables;
+          _totalReceivable = metrics.outstandingReceivables;
+          _totalPayable = metrics.outstandingPayables;
         });
       }
     } catch (_) {}
@@ -484,6 +449,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
               // 5. Quick Actions Business Workflow
               _buildQuickActionsGrid(isDark),
+
+              if (const bool.fromEnvironment(
+                'BBPS_QA_ENABLED',
+                defaultValue: false,
+              ))
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.receipt_long_outlined),
+                      title: const Text('Recharge & Gas Bills'),
+                      subtitle: const Text('QA Simulator'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const BbpsScreen(),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
 
               const SizedBox(height: 12),
 
@@ -826,16 +812,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildTotalBalanceAndIncomeCard(bool isDark) {
     // Dynamic live business balance binding
-    final double liveInflow = _dashboardMetrics.totalInflow > 0
-        ? _dashboardMetrics.totalInflow
-        : (_kpiSummary.totalRevenue > 0 ? _kpiSummary.totalRevenue : _totalReceivable);
-    final double liveOutflow = _dashboardMetrics.totalOutflow > 0
-        ? _dashboardMetrics.totalOutflow
-        : _kpiSummary.totalExpense;
+    final double liveInflow = _dashboardMetrics.totalInflow;
+    final double liveOutflow = _dashboardMetrics.totalOutflow;
     // Formula for Display: Total Business Balance = Total Inflow - Total Outflow (or live aggregated bank ledger total)
-    final double netBalance = _dashboardMetrics.totalBusinessBalance != 0.0
-        ? _dashboardMetrics.totalBusinessBalance
-        : (liveInflow - liveOutflow);
+    final double netBalance = _dashboardMetrics.totalBusinessBalance;
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -981,15 +961,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildThreeColumnMetrics(bool isDark) {
-    final double liveSales = _dashboardMetrics.sales > 0
-        ? _dashboardMetrics.sales
-        : (_kpiSummary.totalRevenue > 0 ? _kpiSummary.totalRevenue : _totalReceivable);
-    final double liveExpenses = _dashboardMetrics.expenses > 0
-        ? _dashboardMetrics.expenses
-        : _kpiSummary.totalExpense;
-    final double liveNetProfit = _dashboardMetrics.netProfit != 0.0
-        ? _dashboardMetrics.netProfit
-        : (liveSales - liveExpenses);
+    final double liveSales = _dashboardMetrics.sales;
+    final double liveExpenses = _dashboardMetrics.expenses;
+    final double liveNetProfit = _dashboardMetrics.netProfit;
 
     return Row(
       children: [

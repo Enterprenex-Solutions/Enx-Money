@@ -1,3 +1,4 @@
+import 'subscription_json.dart';
 // ENX Money — Subscription Plan Model
 class PlanFeature {
   final String featureCode;
@@ -19,7 +20,7 @@ class PlanFeature {
       featureCode: json['feature_code'] as String? ?? '',
       featureName: json['feature_name'] as String? ?? '',
       isEnabled: (json['is_enabled'] == true || json['is_enabled'] == 1),
-      limitValue: json['limit_value'] as int?,
+      limitValue: subscriptionInteger(json['limit_value']),
       limitType: json['limit_type'] as String? ?? 'BOOLEAN',
     );
   }
@@ -78,12 +79,12 @@ class PlanModel {
       name: json['name'] as String? ?? '',
       displayName: json['display_name'] as String? ?? '',
       description: json['description'] as String? ?? '',
-      priceMonthly: (json['price_monthly'] as num?)?.toDouble() ?? 0.0,
-      priceYearly: (json['price_yearly'] as num?)?.toDouble() ?? 0.0,
+      priceMonthly: subscriptionDecimal(json['price_monthly']) ?? 0.0,
+      priceYearly: subscriptionDecimal(json['price_yearly']) ?? 0.0,
       currency: json['currency'] as String? ?? 'INR',
-      trialDays: json['trial_days'] as int? ?? 0,
+      trialDays: subscriptionInteger(json['trial_days']) ?? 0,
       isActive: json['is_active'] == true || json['is_active'] == 1,
-      sortOrder: json['sort_order'] as int? ?? 0,
+      sortOrder: subscriptionInteger(json['sort_order']) ?? 0,
       features: featuresList,
     );
   }

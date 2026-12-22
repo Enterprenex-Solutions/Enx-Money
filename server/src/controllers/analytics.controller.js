@@ -3,7 +3,14 @@ const AnalyticsService = require('../services/analytics.service');
 class AnalyticsController {
   static async getKpi(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user?.id;
+
+      if (!userId) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required',
+        });
+      }
       const { profile_type, start_date, end_date } = req.query;
       const data = await AnalyticsService.getKpi(userId, { profile_type, start_date, end_date });
       return res.status(200).json({ success: true, data });
@@ -15,7 +22,14 @@ class AnalyticsController {
 
   static async getDailyTrend(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user?.id;
+
+      if (!userId) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required',
+        });
+      }
       const { profile_type, days } = req.query;
       const data = await AnalyticsService.getDailyTrend(userId, { profile_type, days });
       return res.status(200).json({ success: true, data });
@@ -27,7 +41,14 @@ class AnalyticsController {
 
   static async getCategories(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user?.id;
+
+      if (!userId) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required',
+        });
+      }
       const { profile_type, type, start_date, end_date } = req.query;
       const data = await AnalyticsService.getCategories(userId, { profile_type, type, start_date, end_date });
       return res.status(200).json({ success: true, data });
@@ -39,7 +60,14 @@ class AnalyticsController {
 
   static async getDashboard(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user?.id;
+
+      if (!userId) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required',
+        });
+      }
       const { mode, period, startDate, endDate } = req.query;
 
       const [kpiData, chartsData] = await Promise.all([
@@ -62,7 +90,14 @@ class AnalyticsController {
 
   static async getDrillDown(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user?.id;
+
+      if (!userId) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required',
+        });
+      }
       const { mode, type, key } = req.query;
 
       const drillDown = await AnalyticsService.getDrillDown(userId, { mode, type, key });
@@ -77,7 +112,14 @@ class AnalyticsController {
 
   static async getPowerBIDataset(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user?.id;
+
+      if (!userId) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required',
+        });
+      }
       const dataset = await AnalyticsService.getPowerBIDataset(userId);
       return res.status(200).json({
         success: true,
@@ -90,7 +132,14 @@ class AnalyticsController {
 
   static async runCustomReport(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user?.id;
+
+      if (!userId) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required',
+        });
+      }
       const { source, fields, filters } = req.body;
       const report = await AnalyticsService.executeCustomReport(userId, { source, fields, filters });
       return res.status(200).json({
@@ -117,7 +166,14 @@ class AnalyticsController {
 
   static async exportExcel(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user?.id;
+
+      if (!userId) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required',
+        });
+      }
       const dataset = await AnalyticsService.getPowerBIDataset(userId);
 
       // Generate CSV formatted content
@@ -136,7 +192,14 @@ class AnalyticsController {
 
   static async getHealthScore(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user?.id;
+
+      if (!userId) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required',
+        });
+      }
       const data = await AnalyticsService.calculateBusinessHealthScore(userId);
       return res.status(200).json({ success: true, data });
     } catch (error) {

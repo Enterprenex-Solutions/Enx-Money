@@ -12,7 +12,13 @@ class FinanceController {
   // Profiles
   static async getProfiles(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const business = await FinanceProfileModel.getBusinessProfile(userId);
       const personal = await FinanceProfileModel.getPersonalProfile(userId);
 
@@ -27,7 +33,13 @@ class FinanceController {
 
   static async updateBusinessProfile(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const profile = await FinanceProfileModel.saveBusinessProfile(userId, req.body);
       return res.status(200).json({
         success: true,
@@ -41,7 +53,13 @@ class FinanceController {
 
   static async updatePersonalProfile(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const profile = await FinanceProfileModel.savePersonalProfile(userId, req.body);
       return res.status(200).json({
         success: true,
@@ -56,7 +74,13 @@ class FinanceController {
   // Financial Accounts
   static async getAccounts(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const { mode = 'ALL' } = req.query;
       const accounts = await FinanceProfileModel.getAccounts(userId, mode);
 
@@ -78,7 +102,13 @@ class FinanceController {
 
   static async createAccount(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const account = await FinanceProfileModel.createAccount(userId, req.body);
       return res.status(201).json({
         success: true,
@@ -107,7 +137,13 @@ class FinanceController {
   // Ledgers
   static async getLedger(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const { mode = 'BUSINESS' } = req.query;
       const summary = await TransactionModel.getLedgerSummary(userId, mode);
       return res.status(200).json({
@@ -122,7 +158,13 @@ class FinanceController {
   // Cross-Mode Fund Transfers
   static async transferFunds(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const { fromMode, toMode, fromAccountId, toAccountId, amount, reason, notes } = req.body;
 
       const result = await FundTransferService.executeTransfer({
@@ -148,7 +190,13 @@ class FinanceController {
 
   static async getTransfers(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const { mode, search } = req.query;
       const transfers = await FundTransferService.getTransferHistory(userId, { mode, search });
       return res.status(200).json({
@@ -162,7 +210,13 @@ class FinanceController {
 
   static async getAuditLogs(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const logs = await FundTransferService.getAuditLogs(userId);
       return res.status(200).json({
         success: true,
@@ -176,7 +230,13 @@ class FinanceController {
   // Consolidated Net-Worth
   static async getConsolidatedNetWorth(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const netWorth = await TransactionModel.getConsolidatedNetWorth(userId);
       return res.status(200).json({
         success: true,
@@ -190,7 +250,13 @@ class FinanceController {
   // Goals
   static async getGoals(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const goals = await FinanceProfileModel.getGoals(userId);
       return res.status(200).json({
         success: true,
@@ -203,7 +269,13 @@ class FinanceController {
 
   static async createGoal(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const goal = await FinanceProfileModel.createGoal(userId, req.body);
       return res.status(201).json({
         success: true,
@@ -217,7 +289,13 @@ class FinanceController {
 
   static async updateGoal(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const { id } = req.params;
       const goal = await FinanceProfileModel.updateGoal(id, userId, req.body);
       if (!goal) {
@@ -235,7 +313,13 @@ class FinanceController {
 
   static async deleteGoal(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const { id } = req.params;
       const success = await FinanceProfileModel.deleteGoal(id, userId);
       if (!success) {
@@ -253,7 +337,13 @@ class FinanceController {
   // Budgets
   static async getBudgets(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const budgets = await FinanceProfileModel.getBudgets(userId);
       return res.status(200).json({
         success: true,
@@ -266,7 +356,13 @@ class FinanceController {
 
   static async createOrUpdateBudget(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const budget = await FinanceProfileModel.createOrUpdateBudget(userId, req.body);
       return res.status(200).json({
         success: true,
@@ -280,7 +376,13 @@ class FinanceController {
 
   static async deleteBudget(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const { id } = req.params;
       const success = await FinanceProfileModel.deleteBudget(id, userId);
       if (!success) {
@@ -301,7 +403,13 @@ class FinanceController {
 
   static async initiateUpiLink(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const result = await FinanceProfileModel.initiateUpiLink(userId, req.body);
       return res.status(200).json({
         success: true,
@@ -314,7 +422,13 @@ class FinanceController {
 
   static async verifyUpiOtp(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const result = await FinanceProfileModel.verifyUpiOtp(userId, req.body);
       return res.status(200).json({
         success: true,
@@ -327,7 +441,13 @@ class FinanceController {
 
   static async confirmUpiAccount(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const account = await FinanceProfileModel.confirmUpiAccount(userId, req.body);
       return res.status(201).json({
         success: true,
@@ -340,18 +460,10 @@ class FinanceController {
   }
 
   static async setupUpiPin(req, res) {
-    try {
-      const userId = req.user ? req.user.id : 1;
-      const { accountId } = req.body;
-      const result = await FinanceProfileModel.setupUpiPin(userId, accountId, req.body);
-      return res.status(200).json({
-        success: true,
-        message: result.message,
-        data: result,
-      });
-    } catch (error) {
-      return res.status(400).json({ success: false, message: error.message });
-    }
+    return res.status(501).json({
+      success: false,
+      message: 'UPI PIN setup must be handled by an authorized payment provider.'
+    });
   }
 
   // ==========================================
@@ -360,7 +472,13 @@ class FinanceController {
 
   static async getMandates(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const mandates = await FinanceProfileModel.getMandates(userId);
       return res.status(200).json({
         success: true,
@@ -372,22 +490,21 @@ class FinanceController {
   }
 
   static async createMandate(req, res) {
-    try {
-      const userId = req.user ? req.user.id : 1;
-      const mandate = await FinanceProfileModel.createMandate(userId, req.body);
-      return res.status(201).json({
-        success: true,
-        message: 'AutoPay mandate registered successfully',
-        data: mandate,
-      });
-    } catch (error) {
-      return res.status(400).json({ success: false, message: error.message });
-    }
+    return res.status(501).json({
+      success: false,
+      message: 'AutoPay registration is pending authorized provider integration.'
+    });
   }
 
   static async updateMandateStatus(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const { id } = req.params;
       const { status } = req.body;
       const mandate = await FinanceProfileModel.updateMandateStatus(userId, id, status);
@@ -403,7 +520,13 @@ class FinanceController {
 
   static async deleteMandate(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const { id } = req.params;
       const success = await FinanceProfileModel.deleteMandate(userId, id);
       if (!success) {
@@ -432,7 +555,13 @@ class FinanceController {
   // Real-Time Penny Drop & Account Lookup
   static async verifyPennyDrop(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const verification = await FinanceProfileModel.verifyPennyDrop(userId, req.body);
       return res.status(200).json({
         success: true,
@@ -447,7 +576,13 @@ class FinanceController {
   // Account Linking SMS OTP
   static async sendAccountLinkingOtp(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const challenge = await FinanceProfileModel.sendAccountLinkingOtp(userId, req.body);
       return res.status(200).json({
         success: true,
@@ -462,7 +597,13 @@ class FinanceController {
   // Verify OTP and link account
   static async verifyAndLinkBankAccount(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const account = await FinanceProfileModel.verifyAndLinkBankAccount(userId, req.body);
       return res.status(201).json({
         success: true,
@@ -477,7 +618,13 @@ class FinanceController {
   // --- MODULE 1: ONBOARDING & DIGITAL IDENTITY ---
   static async getKycStatus(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       let userName = req.user ? (req.user.name || req.user.fullName) : null;
       if (!userName && req.user) {
         const fullUser = await UserModel.findById(userId);
@@ -493,7 +640,13 @@ class FinanceController {
 
   static async initiateAadhaarOtp(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const { aadhaarNumber } = req.body;
       const setuResult = await SetuKycService.initiateAadhaarOtp(aadhaarNumber);
       const challenge = KycIdentityModel.initiateAadhaarOtp(userId, aadhaarNumber, setuResult.requestId);
@@ -527,7 +680,13 @@ class FinanceController {
 
   static async verifyPan(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const { panNumber, fullName } = req.body;
       const kyc = KycIdentityModel.verifyPan(userId, panNumber, fullName);
       return res.status(200).json({ success: true, message: 'PAN verified successfully via NSDL', data: kyc });
@@ -538,7 +697,13 @@ class FinanceController {
 
   static async connectDigiLocker(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const kyc = KycIdentityModel.connectDigiLocker(userId);
       return res.status(200).json({ success: true, message: 'DigiLocker documents linked successfully', data: kyc });
     } catch (error) {
@@ -548,7 +713,13 @@ class FinanceController {
 
   static async bindBiometrics(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const { deviceSignature, mpin } = req.body;
       const kyc = KycIdentityModel.bindBiometrics(userId, deviceSignature, mpin);
       return res.status(200).json({ success: true, message: 'Biometric & device bound successfully', data: kyc });
@@ -560,7 +731,13 @@ class FinanceController {
   // --- MODULE 2 & 3: MULTI-ASSET WALLET & CONVERSIONS ---
   static async getMultiAssetWallet(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const wallet = MultiAssetWalletModel.getWallet(userId);
       return res.status(200).json({ success: true, data: wallet });
     } catch (error) {
@@ -570,7 +747,13 @@ class FinanceController {
 
   static async addMoney(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const result = MultiAssetWalletModel.addMoney(userId, req.body);
       return res.status(200).json({ success: true, message: 'Funds credited to wallet successfully', data: result });
     } catch (error) {
@@ -580,7 +763,13 @@ class FinanceController {
 
   static async convertAssets(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const result = MultiAssetWalletModel.convertAssets(userId, req.body);
       return res.status(200).json({ success: true, message: 'Asset conversion executed instantly', data: result });
     } catch (error) {
@@ -591,7 +780,13 @@ class FinanceController {
   // --- MODULE 4 & 5: RISK EVALUATION & SETTLEMENT ENGINE ---
   static async evaluateRisk(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const risk = SettlementEngineModel.evaluateRisk({ userId, ...req.body });
       return res.status(200).json({ success: true, data: risk });
     } catch (error) {
@@ -601,7 +796,13 @@ class FinanceController {
 
   static async executeSettlement(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const result = SettlementEngineModel.executeSettlement(userId, req.body);
       return res.status(201).json({ success: true, message: 'Settlement completed and recorded in ledger', data: result });
     } catch (error) {
@@ -611,7 +812,13 @@ class FinanceController {
 
   static async getSettlementTransactions(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const txns = SettlementEngineModel.getTransactions(userId);
       return res.status(200).json({ success: true, data: txns });
     } catch (error) {
@@ -622,7 +829,13 @@ class FinanceController {
   // --- MODULE 6: AUDIT & REPORTING ---
   static async getAuditRecords(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const records = AuditReportingModel.getAuditRecords(userId, req.query);
       return res.status(200).json({ success: true, data: records });
     } catch (error) {
@@ -632,7 +845,13 @@ class FinanceController {
 
   static async exportAuditCsv(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const csv = AuditReportingModel.exportCsvStatement(userId);
       res.setHeader('Content-Type', 'text/csv');
       res.setHeader('Content-Disposition', 'attachment; filename="ENX_Audit_Statement.csv"');
@@ -648,7 +867,13 @@ class FinanceController {
 
   static async checkHandleAvailability(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const { vpa, prefix, suffix } = req.query;
       const rawVpa = vpa || (prefix ? `${prefix}${suffix || '@enxmoney'}` : '');
       const result = await FinanceProfileModel.checkHandleAvailability(userId, rawVpa);
@@ -660,7 +885,13 @@ class FinanceController {
 
   static async getUpiHandles(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const result = await FinanceProfileModel.getUpiHandles(userId);
       return res.status(200).json({
         success: true,
@@ -673,7 +904,13 @@ class FinanceController {
 
   static async createCustomHandle(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const handle = await FinanceProfileModel.createCustomHandle(userId, req.body);
       return res.status(201).json({
         success: true,
@@ -687,7 +924,13 @@ class FinanceController {
 
   static async setPrimaryHandle(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const handleId = req.params.id || req.body.handleId;
       const handle = await FinanceProfileModel.setPrimaryHandle(userId, handleId);
       return res.status(200).json({
@@ -702,7 +945,13 @@ class FinanceController {
 
   static async toggleHandleStatus(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const handleId = req.params.id || req.body.handleId;
       const { isActive } = req.body;
       const handle = await FinanceProfileModel.toggleHandleStatus(userId, handleId, isActive);
@@ -718,7 +967,13 @@ class FinanceController {
 
   static async deleteHandle(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      if (!req.user?.id) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required'
+        });
+      }
+      const userId = req.user.id;
       const handleId = req.params.id || req.body.handleId;
       await FinanceProfileModel.deleteHandle(userId, handleId);
       return res.status(200).json({

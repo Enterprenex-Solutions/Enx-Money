@@ -1,8 +1,3 @@
-/**
- * Dashboard Controller
- * Handles aggregated live metrics for ENX Money Dashboard
- */
-
 const TransactionModel = require('../models/transaction.model');
 const InvoiceModel = require('../models/invoice.model');
 const CustomerModel = require('../models/customer.model');
@@ -10,146 +5,195 @@ const InventoryModel = require('../models/inventory.model');
 const FinanceProfileModel = require('../models/financeProfile.model');
 const db = require('../config/db.config');
 
+const cents = value => {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(n * 100) : 0;
+};
+
+const money = value => value / 100;
+
+const upper = value => String(value || '').toUpperCase();
+
+const invoiceKey = (customerId, invoiceNumber) =>
+  JSON.stringify([String(customerId), String(invoiceNumber)]);
+
 class DashboardController {
   static async getMetrics(req, res) {
     try {
-      const userId = req.user ? req.user.id : 1;
+      const userId = req.user?.id;
 
-      // 1. Transactions Inflow / Outflow
+      if (!userId) {
+        return res.status(401).json({
+          success: false,
+          message: 'Authentication required',
+        });
+      }
+
       const transactions = await TransactionModel.findAll({
         userId,
         accountType: 'BUSINESS',
       });
 
-      let txCredit = 0;
-      let txDebit = 0;
-      let txSales = 0;
-      let txExpenses = 0;
+      const invoices = await InvoiceModel.findAll({ userId });
+      const customers = await CustomerModel.findAll({ userId });
+      const suppliers = await InventoryModel.getSuppliers(userId);
+      const accounts = await FinanceProfileModel.getAccounts(
+        userId, 'BUSINESS'
+      );
 
-      transactions.forEach(t => {
-        const type = (t.type || '').toUpperCase();
-        const amt = Number(t.amount) || 0;
-        const cat = (t.category || '').toLowerCase();
-        const ref = (t.referenceType || '').toUpperCase();
+      let sales = 0;
+      let inflow = 0;
+      let outflow = 0;
+      let expenses = 0;
+      let additionalReceivables = 0;
+
+      const invoiceKeys = new Set();
+      const linkedSales = new Set();
+      const linkedPayments = new Map();
+      const ledgerIds = new Set();
+
+      for (const invoice of invoices) {
+        sales += cents(invoice.grandTotal);
+
+        if (invoice.customerId && invoice.invoiceNumber) {
+          invoiceKeys.add(invoiceKey(
+            invoice.customerId, invoice.invoiceNumber
+          ));
+        }
+      }
+
+      // Khata entries are canonical for linked credit sales
+      // and customer collections.
+      for (const entry of db.inMemoryStore.khataEntries.values()) {
+        if (String(entry.userId) !== String(userId)) continue;
+
+        ledgerIds.add(String(entry.id));
+
+        const amount = cents(entry.amount);
+        const key = invoiceKey(
+          entry.customerId, entry.invoiceNumber
+        );
+
+        const linked = entry.invoiceNumber &&
+          invoiceKeys.has(key);
+
+        if (upper(entry.entryType) === 'GAVE') {
+          if (linked) {
+            linkedSales.add(key);
+          } else {
+            sales += amount;
+          }
+        } else if (upper(entry.entryType) === 'GOT') {
+          inflow += amount;
+
+          if (linked) {
+            linkedPayments.set(
+              key,
+              (linkedPayments.get(key) || 0) + amount
+            );
+          }
+        }
+      }
+
+      // Count invoice receipts not already represented in Khata.
+      for (const invoice of invoices) {
+        const key = invoiceKey(
+          invoice.customerId, invoice.invoiceNumber
+        );
+
+        const grand = Math.max(0, cents(invoice.grandTotal));
+        const paid = Math.min(
+          grand, Math.max(0, cents(invoice.amountPaid))
+        );
+
+        const recorded = invoice.customerId
+          ? (linkedPayments.get(key) || 0)
+          : 0;
+
+        inflow += Math.max(0, paid - recorded);
+
+        if (!invoice.customerId || !linkedSales.has(key)) {
+          additionalReceivables += Math.max(
+            0, grand - Math.max(paid, recorded)
+          );
+        }
+      }
+
+      for (const tx of transactions) {
+        const type = upper(tx.type);
+        const ref = upper(tx.referenceType);
+        const category = upper(tx.category);
+        const amount = cents(tx.amount);
+        const paid = ['PAID', 'SETTLED'].includes(upper(tx.status || 'PAID'));
+
+        // Skip transaction copies of existing Khata records.
+        if (
+          ['KHATA_SALE', 'KHATA_PAYMENT'].includes(ref) &&
+          ledgerIds.has(String(tx.referenceId))
+        ) {
+          continue;
+        }
 
         if (type === 'CREDIT' || type === 'REVENUE') {
-          txCredit += amt;
-          if (cat === 'sales' || ref === 'KHATA_SALE') {
-            txSales += amt;
+          if (ref === 'KHATA_SALE') {
+            sales += amount;
+            continue;
+          }
+
+          if (category === 'SALES' && ref !== 'KHATA_PAYMENT') {
+            sales += amount;
+          }
+
+          if (paid && upper(tx.paymentMode) !== 'CREDIT') {
+            inflow += amount;
           }
         } else if (type === 'DEBIT' || type === 'EXPENSE') {
-          txDebit += amt;
-          txExpenses += amt;
-        }
-      });
+          expenses += amount;
 
-      // 2. Invoices (GST & Non-GST sales)
-      let invoiceSales = 0;
-      let invoicesPaid = 0;
-      try {
-        const invoices = await InvoiceModel.findAll({ userId });
-        invoices.forEach(inv => {
-          const grand = Number(inv.grandTotal) || 0;
-          invoiceSales += grand;
-          if (inv.paymentStatus === 'PAID') {
-            invoicesPaid += grand;
-          } else if (inv.amountPaid) {
-            invoicesPaid += Number(inv.amountPaid) || 0;
-          }
-        });
-      } catch (_) {}
-
-      // 3. Customers & Khata Ledger
-      let customerReceivable = 0;
-      let khataSales = 0;
-      let khataPayments = 0;
-      try {
-        const customerRes = await CustomerModel.findAll({ userId });
-        customerReceivable = Number(customerRes.totalReceivable) || 0;
-
-        // Check raw ledger entries
-        const _ledgerStore = db.inMemoryStore.khataEntries;
-        if (_ledgerStore) {
-          for (const entry of _ledgerStore.values()) {
-            if (String(entry.userId) === String(userId)) {
-              const amt = Number(entry.amount) || 0;
-              if (entry.entryType === 'GAVE') {
-                khataSales += amt;
-              } else if (entry.entryType === 'GOT') {
-                khataPayments += amt;
-              }
-            }
+          if (paid) {
+            outflow += amount;
           }
         }
-      } catch (_) {}
+      }
 
-      // 4. Suppliers & Payables
-      let supplierPayable = 0;
-      try {
-        const suppliers = await InventoryModel.getSuppliers(userId);
-        suppliers.forEach(s => {
-          supplierPayable += Number(s.outstandingPayable || s.balance || 0);
-        });
-      } catch (_) {}
+      const receivables =
+        cents(customers.totalReceivable) + additionalReceivables;
 
-      // 5. Bank / Cash Accounts Ledger Total
-      let bankLedgerTotal = 0;
-      try {
-        const accounts = FinanceProfileModel.getAccounts(userId, 'BUSINESS');
-        accounts.forEach(acc => {
-          bankLedgerTotal += Number(acc.balance) || 0;
-        });
-      } catch (_) {}
-
-      // 6. Aggregate computations as specified:
-      // Sales: Live aggregate of Create Sale / Invoice transactions + Khata sales / credit dues
-      const totalSales = Math.max(
-        invoiceSales + txSales + khataSales,
-        customerReceivable + invoicesPaid,
-        invoiceSales,
-        txSales,
-        customerReceivable
+      const payables = suppliers.reduce(
+        (sum, item) => sum + Math.max(
+          0, cents(item.outstandingPayable ?? item.balance ?? 0)
+        ),
+        0
       );
 
-      // Expenses: Live aggregate of expense logs & debits
-      const totalExpenses = txExpenses;
-
-      // Total Inflow: Sum of all completed sales, received payments, and customer credits
-      const totalInflow = Math.max(
-        totalSales + khataPayments,
-        txCredit + khataSales,
-        totalSales
+      const bankLedgerTotal = accounts.reduce(
+        (sum, account) => sum + cents(account.balance),
+        0
       );
-
-      // Total Outflow: Sum of all recorded expenses, supplier payments, and debits
-      const totalOutflow = totalExpenses + supplierPayable;
-
-      // Net Profit: Sales - Expenses
-      const netProfit = totalSales - totalExpenses;
-
-      // Total Business Balance: Formula: Total Inflow - Total Outflow (or live aggregated bank ledger total)
-      const netBalance = totalInflow - totalOutflow;
-      const totalBusinessBalance = netBalance !== 0 ? netBalance : (bankLedgerTotal > 0 ? bankLedgerTotal : 0);
 
       return res.status(200).json({
         success: true,
         data: {
-          totalBusinessBalance,
-          totalInflow,
-          totalOutflow,
-          sales: totalSales,
-          expenses: totalExpenses,
-          netProfit,
-          totalRevenue: totalInflow,
-          totalExpense: totalOutflow,
-          outstandingReceivables: customerReceivable,
-          outstandingPayables: supplierPayable,
-          bankLedgerTotal,
-        }
+          totalBusinessBalance: money(inflow - outflow),
+          totalInflow: money(inflow),
+          totalOutflow: money(outflow),
+          sales: money(sales),
+          expenses: money(expenses),
+          netProfit: money(sales - expenses),
+          totalRevenue: money(inflow),
+          totalExpense: money(outflow),
+          outstandingReceivables: money(receivables),
+          outstandingPayables: money(payables),
+          bankLedgerTotal: money(bankLedgerTotal),
+        },
       });
     } catch (error) {
       console.error('[DashboardController] getMetrics error:', error);
-      return res.status(500).json({ success: false, message: error.message });
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to calculate dashboard metrics',
+      });
     }
   }
 }

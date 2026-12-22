@@ -38,7 +38,7 @@ class CustomersController {
   static async getCustomerById(req, res) {
     try {
       const { id } = req.params;
-      const customer = await CustomerModel.findById(id);
+      const customer = await CustomerModel.findById(id, req.user.id);
 
       if (!customer) {
         return res.status(404).json({ success: false, message: 'Customer not found' });
@@ -74,7 +74,7 @@ class CustomersController {
         return res.status(400).json({ success: false, message: 'Customer phone number is required' });
       }
 
-      const userId = req.user ? req.user.id : (req.body.userId || (process.env.NODE_ENV === 'test' ? 1 : null));
+      const userId = req.user.id;
       if (!userId) {
         return res.status(401).json({ success: false, message: 'Authentication required to create customer' });
       }
@@ -118,7 +118,7 @@ class CustomersController {
   static async updateCustomer(req, res) {
     try {
       const { id } = req.params;
-      const updated = await CustomerModel.update(id, req.body);
+      const updated = await CustomerModel.update(id, req.body, req.user.id);
 
       if (!updated) {
         return res.status(404).json({ success: false, message: 'Customer not found' });
@@ -138,7 +138,7 @@ class CustomersController {
   static async deleteCustomer(req, res) {
     try {
       const { id } = req.params;
-      const success = await CustomerModel.delete(id);
+      const success = await CustomerModel.delete(id, req.user.id);
       if (!success) {
         return res.status(404).json({ success: false, message: 'Customer not found' });
       }
@@ -156,7 +156,7 @@ class CustomersController {
   static async getCustomerLedger(req, res) {
     try {
       const { id } = req.params;
-      const ledger = await CustomerModel.getLedger(id);
+      const ledger = await CustomerModel.getLedger(id, req.user.id);
       return res.status(200).json({
         success: true,
         data: ledger,
@@ -181,7 +181,7 @@ class CustomersController {
       }
 
       const result = await CustomerModel.addLedgerEntry({
-        userId: req.user ? req.user.id : 1,
+        userId: req.user.id,
         customerId: id,
         entryType,
         amount,
@@ -205,7 +205,7 @@ class CustomersController {
     try {
       const { id } = req.params;
       const { channel = 'WHATSAPP', email, businessName = 'Krishna Textiles & Supplies' } = req.body;
-      const customer = await CustomerModel.findById(id);
+      const customer = await CustomerModel.findById(id, req.user.id);
 
       if (!customer) {
         return res.status(404).json({ success: false, message: 'Customer not found' });
@@ -249,13 +249,13 @@ class CustomersController {
   static async downloadStatementPdf(req, res) {
     try {
       const { id } = req.params;
-      const customer = await CustomerModel.findById(id);
+      const customer = await CustomerModel.findById(id, req.user.id);
       if (!customer) {
         return res.status(404).json({ success: false, message: 'Customer not found' });
       }
 
-      const ledger = await CustomerModel.getLedger(id);
-      const userId = customer.userId || (req.user ? req.user.id : 1);
+      const ledger = await CustomerModel.getLedger(id, req.user.id);
+      const userId = req.user.id;
       const SettingsModel = require('../models/settings.model');
       const settings = await SettingsModel.getByUserId(userId);
       const businessName = settings?.business?.registeredBusinessName || 'ENX Money Enterprise';

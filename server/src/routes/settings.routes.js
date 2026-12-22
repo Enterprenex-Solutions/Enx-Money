@@ -1,10 +1,10 @@
 const express = require('express');
 const SettingsController = require('../controllers/settings.controller');
-const { optionalAuth } = require('../middleware/auth.middleware');
+const { authenticateToken } = require('../middleware/auth.middleware');
 
 const router = express.Router();
 
-router.use(optionalAuth);
+router.use(authenticateToken);
 
 router.get('/', SettingsController.getSettings);
 router.put('/profile', SettingsController.updateProfile);

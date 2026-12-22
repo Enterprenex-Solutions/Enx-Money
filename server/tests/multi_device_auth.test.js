@@ -1,3 +1,4 @@
+const { createVerifiedTestUser } = require('./helpers/verifiedUser');
 const request = require('supertest');
 const app = require('../src/app');
 
@@ -15,11 +16,8 @@ describe('Multi-Device Login & Approval API', () => {
 
   beforeAll(async () => {
     // Register test user
-    const res = await request(app)
-      .post('/api/v1/auth/register')
-      .send(testUser);
-    expect(res.statusCode).toBe(201);
-    userId = res.body.data.user.id;
+    const fixture = await createVerifiedTestUser(testUser);
+    userId = fixture.user.id;
   });
 
   test('Primary device logs in and is auto-approved', async () => {

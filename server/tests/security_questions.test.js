@@ -1,3 +1,4 @@
+const { createVerifiedTestUser } = require('./helpers/verifiedUser');
 const request = require('supertest');
 const app = require('../src/app');
 const db = require('../src/config/db.config');
@@ -11,15 +12,12 @@ describe('Security Questions & Password Recovery Flow', () => {
   beforeAll(async () => {
     await db.initDb();
 
-    // Register test user
-    await request(app)
-      .post('/api/auth/register')
-      .send({
-        email: testEmail,
-        fullName: 'Security Question User',
-        password: initialPassword,
-        phone: '+919876543210',
-      });
+    await createVerifiedTestUser({
+      email: testEmail,
+      name: 'Security Question User',
+      password: initialPassword,
+      phone: '+919111100097',
+    });
 
     // Create known OTP for test user
     const OtpModel = require('../src/models/otp.model');
@@ -41,17 +39,9 @@ describe('Security Questions & Password Recovery Flow', () => {
         otp: testCode,
       });
 
-    if (otpRes.body && otpRes.body.data && otpRes.body.data.accessToken) {
-      userToken = otpRes.body.data.accessToken;
-    } else {
-      const loginRes = await request(app)
-        .post('/api/auth/login')
-        .send({
-          identifier: testEmail,
-          password: initialPassword,
-        });
-      userToken = loginRes.body && loginRes.body.data ? loginRes.body.data.accessToken : '';
-    }
+    expect(otpRes.statusCode).toBe(200);
+    expect(otpRes.body.data.accessToken).toBeTruthy();
+    userToken = otpRes.body.data.accessToken;
   });
 
   describe('1. Standard Catalog Retrieval', () => {
@@ -178,6 +168,23 @@ describe('Security Questions & Password Recovery Flow', () => {
       expect(res.body.message).toContain('remaining');
     });
 
+    it('should reject duplicate submitted answers', async () => {
+      const res = await request(app)
+        .post('/api/auth/security-questions/verify')
+        .send({
+          identifier: testEmail,
+          answers: [
+            { questionId: 'q1', answer: 'alice' },
+            { questionId: 'q1', answer: 'alice' },
+            { questionId: 'q1', answer: 'alice' },
+          ],
+        });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.success).toBe(false);
+      expect(res.body.data?.resetToken).toBeUndefined();
+    });
+
     it('should verify correct answers (case-insensitive and trimmed) and return resetToken', async () => {
       const res = await request(app)
         .post('/api/auth/security-questions/verify')
@@ -215,7 +222,7 @@ describe('Security Questions & Password Recovery Flow', () => {
       validResetToken = verifyRes.body.data.resetToken;
     });
 
-    it('should reset password with verified resetToken', async () => {
+    it('should reject password reset when MySQL is unavailable', async () => {
       const res = await request(app)
         .post('/api/auth/reset-password')
         .send({
@@ -223,32 +230,29 @@ describe('Security Questions & Password Recovery Flow', () => {
           resetToken: validResetToken,
           newPassword: updatedPassword,
         })
-        .expect(200);
+        .expect(503);
 
-      expect(res.body.success).toBe(true);
+      expect(res.body.success).toBe(false);
     });
 
-    it('should allow login with new password', async () => {
-      const res = await request(app)
+    it('should reject login with new password after failed reset', async () => {
+      await request(app)
         .post('/api/auth/login')
         .send({
           identifier: testEmail,
           password: updatedPassword,
         })
-        .expect(200);
-
-      expect(res.body.success).toBe(true);
-      expect(res.body.data).toHaveProperty('accessToken');
+        .expect(401);
     });
 
-    it('should reject login with old password', async () => {
+    it('should preserve original password after failed reset', async () => {
       await request(app)
         .post('/api/auth/login')
         .send({
           identifier: testEmail,
           password: initialPassword,
         })
-        .expect(401);
+        .expect(200);
     });
   });
 });

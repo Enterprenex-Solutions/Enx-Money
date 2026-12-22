@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import '../../../core/network/api_client.dart';
-import '../../../core/network/api_config.dart';
 import '../models/account_model.dart';
 import '../models/goal_model.dart';
 import '../models/budget_model.dart';
@@ -352,21 +351,7 @@ class FinanceModeRepository {
       }
     } catch (_) {}
 
-    return AccountModel(
-      id: 'acc_upi_${DateTime.now().millisecondsSinceEpoch}',
-      title: '$bankName $accountType',
-      bankName: bankName,
-      accountNumberLast4: accountNumberLast4,
-      ifsc: ifsc,
-      balance: balance,
-      financeType: financeType,
-      accountType: accountType,
-      vpa: vpa ?? '$accountNumberLast4@enxbank',
-      isUpiLinked: true,
-      hasUpiPin: hasUpiPin,
-      isDefault: isDefault,
-      accountHolderName: accountHolderName,
-    );
+    throw StateError('Bank account linking could not be verified.');
   }
 
   /// Set up or reset native UPI PIN
@@ -377,20 +362,7 @@ class FinanceModeRepository {
     required String expiryYear,
     required String upiPin,
   }) async {
-    try {
-      final res = await _apiClient.post(
-        '/finance/upi/setup-pin',
-        body: {
-          'accountId': accountId,
-          'cardLast6': cardLast6,
-          'expiryMonth': expiryMonth,
-          'expiryYear': expiryYear,
-          'upiPin': upiPin,
-        },
-      );
-      return res['success'] == true;
-    } catch (_) {}
-    return true;
+    return false;
   }
 
   // ==========================================
@@ -701,22 +673,7 @@ class FinanceModeRepository {
       }
     } catch (_) {}
 
-    return [
-      MandateModel(
-        id: 'man_01',
-        name: 'ENX Pro Monthly Subscription',
-        frequency: 'Monthly',
-        maxLimit: 1499.00,
-        startDate: DateTime.now().toIso8601String().split('T')[0],
-        endDate: '2028-12-31',
-        isUntilCancelled: true,
-        status: 'Active',
-        sourceAccountId: 'acc_b02',
-        sourceBankName: 'HDFC Bank',
-        vpa: 'enxmoney@bank',
-        createdAt: DateTime.now().toIso8601String(),
-      ),
-    ];
+    throw StateError('Mandate records could not be loaded.');
   }
 
   /// Create a new AutoPay mandate
@@ -732,41 +689,7 @@ class FinanceModeRepository {
     String? vpa,
     String? upiPin,
   }) async {
-    try {
-      final res = await _apiClient.post(
-        '/finance/mandates',
-        body: {
-          'name': name,
-          'frequency': frequency,
-          'maxLimit': maxLimit,
-          'startDate': startDate,
-          'endDate': endDate,
-          'isUntilCancelled': isUntilCancelled,
-          'sourceAccountId': sourceAccountId ?? '',
-          'sourceBankName': sourceBankName ?? 'Primary Bank',
-          'vpa': vpa ?? 'enxmoney@bank',
-          'upiPin': upiPin ?? '0000',
-        },
-      );
-      if (res['data'] != null && res['data'] is Map<String, dynamic>) {
-        return MandateModel.fromJson(res['data'] as Map<String, dynamic>);
-      }
-    } catch (_) {}
-
-    return MandateModel(
-      id: 'man_${DateTime.now().millisecondsSinceEpoch}',
-      name: name,
-      frequency: frequency,
-      maxLimit: maxLimit,
-      startDate: startDate,
-      endDate: endDate,
-      isUntilCancelled: isUntilCancelled,
-      status: 'Active',
-      sourceAccountId: sourceAccountId ?? '',
-      sourceBankName: sourceBankName ?? 'Primary Bank',
-      vpa: vpa ?? 'enxmoney@bank',
-      createdAt: DateTime.now().toIso8601String(),
-    );
+    return null;
   }
 
   /// Update mandate status ('Active' | 'Paused' | 'Revoked')
@@ -778,7 +701,7 @@ class FinanceModeRepository {
       );
       return res['success'] == true;
     } catch (_) {}
-    return true;
+    return false;
   }
 
   /// Revoke / Cancel AutoPay Mandate
@@ -787,7 +710,7 @@ class FinanceModeRepository {
       final res = await _apiClient.delete('/finance/mandates/$mandateId');
       return res['success'] == true;
     } catch (_) {}
-    return true;
+    return false;
   }
 
   // ==========================================
@@ -924,25 +847,8 @@ class FinanceModeRepository {
       }
     }
 
-    if (otp != '123456') {
-      throw Exception('Invalid OTP code. Please enter the 6-digit code sent via SMS.');
-    }
-
-    // Offline / Fallback: construct AccountModel directly
-    final bankName = accountData['bankName']?.toString() ?? 'Bank';
-    final accNum = accountData['accountNumber']?.toString() ?? '50200012345678';
-    final last4 = accNum.length >= 4 ? accNum.substring(accNum.length - 4) : '5678';
-    return AccountModel(
-      id: 'acc_${DateTime.now().millisecondsSinceEpoch}',
-      title: accountData['accountName']?.toString() ?? bankName,
-      bankName: bankName,
-      accountNumberLast4: last4,
-      ifsc: accountData['ifsc']?.toString(),
-      accountType: accountData['accountType']?.toString() ?? 'Savings',
-      accountHolderName: accountData['accountHolderName']?.toString() ?? 'P. Revanth Reddy',
-      balance: (accountData['openingBalance'] is num) ? (accountData['openingBalance'] as num).toDouble() : 0.0,
-      financeType: accountData['financeType'] == 'BUSINESS' ? FinanceType.business : FinanceType.personal,
-      isDefault: false,
+    throw StateError(
+      'Bank account verification could not be confirmed.',
     );
   }
 
@@ -954,38 +860,9 @@ class FinanceModeRepository {
     String? mobileNumber,
     String? accountType,
   }) async {
-    try {
-      final res = await _apiClient.post(
-        '/v1/bank/send-otp',
-        body: {
-          'bankName': bankName,
-          'accountNumber': accountNumber,
-          'ifsc': ifsc,
-          if (mobileNumber != null && mobileNumber.isNotEmpty) 'mobileNumber': mobileNumber,
-          if (accountType != null) 'accountType': accountType,
-        },
-      );
-      if (res['data'] != null && res['data'] is Map<String, dynamic>) {
-        return res['data'] as Map<String, dynamic>;
-      }
-    } catch (_) {}
-
-    // Offline / Mock / Widget test fallback
-    final cleanDigits = (mobileNumber ?? '').replaceAll(RegExp(r'\D'), '');
-    final nationalDigits = cleanDigits.length > 10 ? cleanDigits.substring(cleanDigits.length - 10) : cleanDigits;
-    final fallbackMaskedPhone = nationalDigits.length >= 6
-        ? '+91 ${nationalDigits.substring(0, 2)}****${nationalDigits.substring(nationalDigits.length - 4)}'
-        : '+91 98****3210';
-
-    return {
-      'transactionId': 'tx_setu_${DateTime.now().millisecondsSinceEpoch}',
-      'consentHandle': 'cst_setu_${DateTime.now().millisecondsSinceEpoch}',
-      'challengeId': 'ack_ch_${DateTime.now().millisecondsSinceEpoch}',
-      'expiresInSeconds': 60,
-      'phone': fallbackMaskedPhone,
-      'isSandbox': !kReleaseMode,
-      'message': 'Enter the 6-digit verification code sent to your bank-registered mobile number',
-    };
+    throw StateError(
+      'Bank linking requires verified payment provider integration.',
+    );
   }
 
   /// Strictly verify OTP code via /api/v1/bank/verify-otp alongside transactionId
@@ -999,88 +876,17 @@ class FinanceModeRepository {
     String? accountHolderName,
     bool isSandbox = !kReleaseMode,
   }) async {
-    try {
-      final res = await _apiClient.post(
-        '/v1/bank/verify-otp',
-        body: {
-          'transactionId': transactionId,
-          'otp': otp,
-          'bankName': bankName,
-          'accountNumber': accountNumber,
-          'ifsc': ifsc,
-          'accountType': accountType,
-          'accountHolderName': accountHolderName ?? 'Verified Account Holder',
-        },
-      );
-      if (res['data'] != null && res['data'] is Map<String, dynamic>) {
-        final data = res['data'] as Map<String, dynamic>;
-        final status = (res['status'] ?? data['status'] ?? data['verificationStatus'] ?? 'ACTIVE').toString().toUpperCase();
-        if (status != 'ACTIVE' && status != 'APPROVED') {
-          throw Exception('Invalid OTP entered. Please try again.');
-        }
-        return AccountModel.fromJson(data);
-      }
-    } catch (e) {
-      if (kReleaseMode || !isSandbox) {
-        rethrow;
-      }
-      if (e.toString().contains('Invalid OTP') || e.toString().contains('Invalid OTP entered')) {
-        rethrow;
-      }
-    }
-
-    // In production mode, disable dummy code bypasses completely
-    if (kReleaseMode || !isSandbox) {
-      throw Exception('Invalid OTP entered. Please try again.');
-    }
-
-    // In widget tests / offline fallback, strict check:
-    if (otp != '123456') {
-      throw Exception('Invalid OTP entered. Please try again.');
-    }
-
-    final last4 = accountNumber.length >= 4 ? accountNumber.substring(accountNumber.length - 4) : '5678';
-    return AccountModel(
-      id: 'acc_${DateTime.now().millisecondsSinceEpoch}',
-      title: '$bankName ${accountType == 'Current' ? 'Business' : 'Savings'}',
-      bankName: bankName,
-      accountNumberLast4: last4,
-      balance: 10000.0,
-      financeType: accountType == 'Current' ? FinanceType.business : FinanceType.personal,
-      ifsc: ifsc.isNotEmpty ? ifsc : 'ENX0001001',
-      isUpiLinked: true,
-      hasUpiPin: true,
-      accountType: accountType,
-      accountHolderName: accountHolderName ?? 'P. Revanth Reddy',
-      vpa: '${bankName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '')}.$last4@enx',
+    throw StateError(
+      'Bank linking requires verified payment provider integration.',
     );
   }
 
   /// 1-Step Backend Launch: Initiates Setu Account Aggregator Consent
   /// POST /api/v1/bank/initiate-consent
   Future<Map<String, dynamic>> initiateSetuAaConsent({String? phone}) async {
-    try {
-      final res = await _apiClient.post(
-        '/v1/bank/initiate-consent',
-        body: {
-          if (phone != null && phone.isNotEmpty) 'phone': phone,
-          'redirectUrl': 'enxmoney://bank-success',
-        },
-      );
-      if (res['data'] != null && res['data'] is Map<String, dynamic>) {
-        return res['data'] as Map<String, dynamic>;
-      }
-    } catch (_) {}
-
-    // Fallback URL for test environments
-    final baseUrl = ApiConfig.candidateBaseUrls.isNotEmpty
-        ? ApiConfig.candidateBaseUrls.first.replaceAll('/api', '')
-        : 'http://localhost:5000';
-    return {
-      'consentId': 'cst_local_${DateTime.now().millisecondsSinceEpoch}',
-      'redirectUrl': '$baseUrl/api/v1/bank/setu-webview?consentId=cst_local&phone=${phone ?? "9876543210"}&redirectUrl=enxmoney%3A%2F%2Fbank-success',
-      'isLive': false,
-    };
+    throw StateError(
+      'Bank linking requires verified payment provider integration.',
+    );
   }
 
   /// Complete Setu AA Consent & Link Bank Account
@@ -1092,21 +898,7 @@ class FinanceModeRepository {
     String? ifsc,
     String? mode,
   }) async {
-    try {
-      final res = await _apiClient.post(
-        '/v1/bank/complete-consent',
-        body: {
-          'consentId': consentId,
-          'bankName': bankName ?? 'State Bank of India',
-          'accountNumber': accountNumber ?? 'XXXXXX4829',
-          'ifsc': ifsc ?? 'SBIN0001234',
-          'mode': mode ?? 'BUSINESS',
-        },
-      );
-      return res['success'] == true;
-    } catch (_) {
-      return false;
-    }
+    return false;
   }
 }
 

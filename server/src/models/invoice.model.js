@@ -61,6 +61,17 @@ if (process.env.NODE_ENV === 'test') {
   }
 }
 
+
+function normalizeGstRate(value) {
+  if (value === undefined || value === null ||
+      (typeof value === 'string' && value.trim() === '')) {
+    return 18;
+  }
+
+  const rate = Number(value);
+  return Number.isFinite(rate) ? rate : 18;
+}
+
 class InvoiceModel {
   /**
    * GST Calculation Engine (Exact Section 3 Formulas)
@@ -85,7 +96,7 @@ class InvoiceModel {
       const taxableValue = Math.max(0, (unitPrice * qty) - discount);
       taxableTotal += taxableValue;
 
-      const gstRate = invoiceType === 'GST' ? (Number(item.gstRate) || 18) : 0;
+      const gstRate = invoiceType === 'GST' ? normalizeGstRate(item.gstRate) : 0;
       let cgstRate = 0, sgstRate = 0, igstRate = 0;
       let cgstAmount = 0, sgstAmount = 0, igstAmount = 0;
 
@@ -143,10 +154,77 @@ class InvoiceModel {
     };
   }
 
+  static validateLinkedPayment({
+    userId, customerId, invoiceNumber, amount,
+  }) {
+    const matches = Array.from(_invoicesStore.values()).filter(inv =>
+      String(inv.userId) === String(userId) &&
+      String(inv.customerId) === String(customerId) &&
+      inv.invoiceNumber === invoiceNumber
+    );
+
+    if (matches.length !== 1) {
+      throw new Error('Invoice not found or reference is ambiguous');
+    }
+
+    const invoice = this.withLatestPaymentStatus(matches[0]);
+
+    if (
+      Math.round(Number(amount) * 100) >
+      Math.round(invoice.balanceDue * 100)
+    ) {
+      throw new Error('Payment exceeds invoice outstanding balance');
+    }
+
+    return invoice;
+  }
+
+  static withLatestPaymentStatus(invoice) {
+    const grand = Math.max(
+      0, Math.round(Number(invoice.grandTotal || 0) * 100)
+    );
+
+    let linkedPayments = 0;
+
+    if (invoice.customerId && invoice.invoiceNumber) {
+      for (const entry of db.inMemoryStore.khataEntries.values()) {
+        if (
+          String(entry.userId) === String(invoice.userId) &&
+          String(entry.customerId) === String(invoice.customerId) &&
+          entry.invoiceNumber === invoice.invoiceNumber &&
+          entry.entryType === 'GOT'
+        ) {
+          const amount = Number(entry.amount);
+
+          if (Number.isFinite(amount) && amount > 0) {
+            linkedPayments += Math.round(amount * 100);
+          }
+        }
+      }
+    }
+
+    const originalPaid = Math.max(
+      0, Math.round(Number(invoice.amountPaid || 0) * 100)
+    );
+
+    const paid = Math.min(
+      grand, Math.max(originalPaid, linkedPayments)
+    );
+
+    return {
+      ...invoice,
+      amountPaid: paid / 100,
+      balanceDue: (grand - paid) / 100,
+      paymentStatus: paid >= grand
+        ? 'PAID'
+        : paid > 0 ? 'PARTIAL' : 'UNPAID',
+    };
+  }
+
   static async findAll({ search, status, invoiceType, userId } = {}) {
     let list = Array.from(_invoicesStore.values());
     if (userId) {
-      list = list.filter(inv => String(inv.userId) === String(userId) || (process.env.NODE_ENV === 'test' && !inv.userId));
+      list = list.filter(inv => String(inv.userId) === String(userId));
     } else if (process.env.NODE_ENV !== 'test') {
       return [];
     }
@@ -158,6 +236,10 @@ class InvoiceModel {
         (inv.customerGstin && inv.customerGstin.toLowerCase().includes(q))
       );
     }
+    list = list.map(
+      invoice => this.withLatestPaymentStatus(invoice)
+    );
+
     if (status && status !== 'ALL') {
       list = list.filter(inv => inv.paymentStatus === status);
     }
@@ -167,11 +249,47 @@ class InvoiceModel {
     return list;
   }
 
-  static async findById(id) {
-    return _invoicesStore.get(id) || null;
+  static async findById(id, userId) {
+    const invoice = _invoicesStore.get(id);
+
+    if (!userId || !invoice ||
+        String(invoice.userId) !== String(userId)) {
+      return null;
+    }
+
+    return this.withLatestPaymentStatus(invoice);
   }
 
   static async create(data) {
+    if (!data.userId) {
+      throw new Error('Authentication required');
+    }
+
+    const CustomerModel = require('./customer.model');
+    const InventoryModel = require('./inventory.model');
+
+    if (data.customerId) {
+      const customer = await CustomerModel.findById(
+        data.customerId, data.userId
+      );
+
+      if (!customer) {
+        throw new Error('Customer not found');
+      }
+    }
+
+    for (const item of (data.items || [])) {
+      if (!item.productId) continue;
+
+      const product = await InventoryModel.findById(item.productId);
+
+      if (!product ||
+          String(product.userId) !== String(data.userId) ||
+          product.status === 'INACTIVE') {
+        throw new Error('Product not found');
+      }
+    }
+
     const id = `inv_${Date.now()}`;
     const seq = _invoicesStore.size + 1;
     const invoiceNumber = data.invoiceNumber || `INV/2026-27/${String(seq).padStart(4, '0')}`;
@@ -183,6 +301,18 @@ class InvoiceModel {
       invoiceType: data.invoiceType || 'GST',
       cessRate: data.cessRate || 0,
     });
+
+    const amountPaid = Number(data.amountPaid ?? 0);
+
+    if (!Number.isFinite(amountPaid) ||
+        amountPaid < 0 ||
+        amountPaid > calculation.grandTotal) {
+      throw new Error('Invalid invoice payment amount');
+    }
+
+    const paymentStatus = amountPaid >= calculation.grandTotal
+      ? 'PAID'
+      : amountPaid > 0 ? 'PARTIAL' : 'UNPAID';
 
     const newInvoice = {
       id,
@@ -196,9 +326,11 @@ class InvoiceModel {
       customerStateCode: (data.customerGstin ? data.customerGstin.slice(0, 2) : '36'),
       merchantStateCode: data.merchantStateCode || '36',
       ...calculation,
-      paymentStatus: data.paymentStatus || 'UNPAID',
-      amountPaid: Number(data.amountPaid) || 0,
-      balanceDue: Math.max(0, calculation.grandTotal - (Number(data.amountPaid) || 0)),
+      paymentStatus,
+      amountPaid,
+      balanceDue: Number(
+        Math.max(0, calculation.grandTotal - amountPaid).toFixed(2)
+      ),
       notes: data.notes || '',
       createdAt: new Date().toISOString(),
     };
@@ -207,11 +339,11 @@ class InvoiceModel {
     db.saveResilienceStore();
 
     // 1. Deduct Inventory Stock for invoiced items
-    const InventoryModel = require('./inventory.model');
     for (const itm of (data.items || [])) {
       if (itm.productId) {
         try {
           await InventoryModel.stockOut({
+            userId: data.userId,
             productId: itm.productId,
             quantity: itm.quantity || 1,
             invoiceNumber: newInvoice.invoiceNumber,
@@ -228,7 +360,7 @@ class InvoiceModel {
       const CustomerModel = require('./customer.model');
       try {
         await CustomerModel.addLedgerEntry({
-          userId: data.userId || 1,
+          userId: data.userId,
           customerId: newInvoice.customerId,
           entryType: 'GAVE',
           amount: newInvoice.grandTotal,
@@ -240,10 +372,11 @@ class InvoiceModel {
         // If partial or full payment made at time of invoice creation
         if (newInvoice.amountPaid > 0) {
           await CustomerModel.addLedgerEntry({
-            userId: data.userId || 1,
+            userId: data.userId,
             customerId: newInvoice.customerId,
             entryType: 'GOT',
             amount: newInvoice.amountPaid,
+            initialInvoicePayment: true,
             paymentMode: 'CASH',
             description: `Payment against Invoice #${newInvoice.invoiceNumber}`,
             invoiceNumber: newInvoice.invoiceNumber,

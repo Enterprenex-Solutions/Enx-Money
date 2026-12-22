@@ -477,11 +477,21 @@
           throw new Error(orderData.error || orderData.details || 'Failed to create order on server');
         }
 
+        if (
+          orderData._simulated === true ||
+          !orderData.key_id ||
+          orderData.order_id.startsWith('order_sim_')
+        ) {
+          throw new Error(
+            'Live payment checkout is unavailable in QA mode'
+          );
+        }
+
         showAlert('warning', 'Order Created', `Order ID: ${orderData.order_id}. Opening checkout modal...`);
 
         // STEP 2: FRONTEND - Open Razorpay Modal
         const options = {
-          key: orderData.key_id || 'rzp_live_ThjlhbHvQ4iaQV',
+          key: orderData.key_id,
           amount: orderData.amount,
           currency: orderData.currency || 'INR',
           name: 'ENX Money',
@@ -522,7 +532,10 @@
 
               const verifyData = await verifyResponse.json();
 
-              if (!verifyResponse.ok || !verifyData.success) {
+              if (!verifyResponse.ok ||
+                  !verifyData.success ||
+                  verifyData.status !== 'PAID' ||
+                  verifyData._simulated === true) {
                 showAlert(
                   'error',
                   'Verification Failed',

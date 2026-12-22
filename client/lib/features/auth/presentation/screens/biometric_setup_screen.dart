@@ -115,6 +115,9 @@ class _BiometricSetupScreenState extends State<BiometricSetupScreen> {
       email: args['email']!,
       mobile: args['mobile']!,
       password: args['password']!,
+      consentGiven: args['consentGiven'] == 'true',
+      emailVerificationProof: args['emailVerificationProof'],
+      mobileVerificationProof: args['mobileVerificationProof'],
     );
   }
 

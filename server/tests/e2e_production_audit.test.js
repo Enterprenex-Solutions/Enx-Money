@@ -1,7 +1,7 @@
 const request = require('supertest');
 const app = require('../src/app');
 const db = require('../src/config/db.config');
-const OtpModel = require('../src/models/otp.model');
+const { createVerifiedTestUser } = require('./helpers/verifiedUser');
 
 describe('E2E Production Audit: Flow, Persistence, Isolation & Exact Math', () => {
   const userA = {
@@ -23,8 +23,6 @@ describe('E2E Production Audit: Flow, Persistence, Isolation & Exact Math', () =
   let customerAId = '';
   let supplierAId = '';
   let productAId = '';
-  let otpA = '';
-  let otpB = '';
 
   beforeAll(async () => {
     const randA = Math.floor(10000000 + Math.random() * 90000000);
@@ -36,46 +34,24 @@ describe('E2E Production Audit: Flow, Persistence, Isolation & Exact Math', () =
     await db.initDb();
   });
 
-  test('Step 1: User A requests dynamic registration OTP', async () => {
-    const res = await request(app)
-      .post('/api/auth/send-otp')
-      .send({
-        email: userA.email,
-        phone: userA.phone,
-        name: userA.name,
-        password: userA.password,
-        purpose: 'REGISTRATION',
-      });
+  test('Step 1: User A verified account setup', async () => {
+    const result = await createVerifiedTestUser(userA);
 
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
+    expect(result.user.is_email_verified).toBeTruthy();
+    expect(result.user.is_mobile_verified).toBeTruthy();
 
-    const bcrypt = require('bcryptjs');
-    otpA = '849201';
-    await OtpModel.createOtp({
-      email: userA.email.toLowerCase().trim(),
-      otpHash: await bcrypt.hash(otpA, 10),
-      purpose: 'REGISTRATION',
-      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
-    });
+    tokenA = result.accessToken;
+    expect(tokenA).toBeTruthy();
   });
 
-  test('Step 2: User A verifies registration OTP and receives JWT', async () => {
+  test('Step 2: User A receives authenticated profile', async () => {
     const res = await request(app)
-      .post('/api/auth/verify-otp')
-      .send({
-        email: userA.email,
-        otp: otpA,
-        password: userA.password,
-        name: userA.name,
-        phone: userA.phone,
-        purpose: 'REGISTRATION',
-      });
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${tokenA}`);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(res.body.data.token).toBeDefined();
-    tokenA = res.body.data.token;
+    expect(res.body.data.email).toBe(userA.email);
   });
 
   test('Step 3: User A signs out and logs in via Password Login flow', async () => {
@@ -142,43 +118,21 @@ describe('E2E Production Audit: Flow, Persistence, Isolation & Exact Math', () =
     expect(created.currentBalance).toBe(2000.00);
   });
 
-  test('Step 6: User B registers and MUST NOT see User A customers (Data Isolation)', async () => {
-    // Send OTP for User B
-    const sendRes = await request(app)
-      .post('/api/auth/send-otp')
-      .send({
-        email: userB.email,
-        phone: userB.phone,
-        name: userB.name,
-        password: userB.password,
-        purpose: 'REGISTRATION',
-      });
+  test('Step 6: User B MUST NOT see User A customers (Data Isolation)', async () => {
+    const result = await createVerifiedTestUser(userB);
 
-    expect(sendRes.status).toBe(200);
-    expect(sendRes.body.success).toBe(true);
+    tokenB = result.accessToken;
 
-    const bcrypt = require('bcryptjs');
-    otpB = '928410';
-    await OtpModel.createOtp({
-      email: userB.email.toLowerCase().trim(),
-      otpHash: await bcrypt.hash(otpB, 10),
-      purpose: 'REGISTRATION',
-      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
-    });
+    expect(tokenB).toBeTruthy();
+    expect(tokenB).not.toBe(tokenA);
+    expect(customerAId).toBeTruthy();
 
-    // Verify OTP for User B
-    const verifyRes = await request(app)
-      .post('/api/auth/verify-otp')
-      .send({
-        email: userB.email,
-        otp: otpB,
-        password: userB.password,
-        name: userB.name,
-        phone: userB.phone,
-        purpose: 'REGISTRATION',
-      });
+    const profile = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${tokenB}`);
 
-    tokenB = verifyRes.body.data.token;
+    expect(profile.status).toBe(200);
+    expect(profile.body.data.email).toBe(userB.email);
 
     // User B fetches customers
     const res = await request(app)

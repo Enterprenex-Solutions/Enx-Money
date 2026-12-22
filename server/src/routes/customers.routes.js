@@ -1,11 +1,38 @@
 const express = require('express');
 const CustomersController = require('../controllers/customers.controller');
-const { optionalAuth } = require('../middleware/auth.middleware');
+const { authenticateToken } = require('../middleware/auth.middleware');
 
 const router = express.Router();
 
-// Allow optional auth for smooth development/demo testing
-const auth = optionalAuth || ((req, res, next) => next());
+const auth = authenticateToken;
+const CustomerModel = require('../models/customer.model');
+
+router.param('id', async (req, res, next, id) => {
+  try {
+    await authenticateToken(req, res, async () => {
+      try {
+        const customer = await CustomerModel.findById(id, req.user.id);
+
+        if (
+          !customer ||
+          customer.isActive === false ||
+          String(customer.userId) !== String(req.user.id)
+        ) {
+          return res.status(404).json({
+            success: false,
+            message: 'Customer not found',
+          });
+        }
+
+        next();
+      } catch (error) {
+        next(error);
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 
 // Customer Management CRUD (Supports '/', '/create', '/add', '/list', '/search', etc.)
 router.get(['/', '/list', '/all', '/search'], auth, CustomersController.getCustomers);

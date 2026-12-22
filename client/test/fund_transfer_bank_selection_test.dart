@@ -185,7 +185,7 @@ void main() {
       expect(find.text('Save & Link Account'), findsOneWidget);
     });
 
-    testWidgets('Submitting a new bank account in modal updates state and auto-selects', (tester) async {
+    testWidgets('Unverified account cannot be added or auto-selected', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -207,27 +207,15 @@ void main() {
       await tester.tap(find.text('Save & Link Account'));
       await tester.pumpAndSettle();
 
-      // Verify OTP modal appears and enter 6-digit OTP (123456)
-      expect(find.text('Bank Security Verification'), findsOneWidget);
-      final digits = ['1', '2', '3', '4', '5', '6'];
-      for (int i = 0; i < 6; i++) {
-        await tester.enterText(find.byKey(Key('link_otp_box_$i')), digits[i]);
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-      await tester.pumpAndSettle();
+      // No account may be linked without provider verification.
+      expect(find.text('Bank Security Verification'), findsNothing);
+      expect(find.byKey(const Key('setu_sandbox_banner')), findsNothing);
 
-      // Explicitly tap "Verify & Authorize Link" (automatic submit on typing disabled)
-      await tester.tap(find.widgetWithText(PrimaryButton, 'Verify & Authorize Link'));
-      await tester.pumpAndSettle();
+      final state = tester.state<FundTransferScreenState>(
+        find.byType(FundTransferScreen),
+      );
 
-      // Verify the new account is immediately appended and selected for Source!
-      final state = tester.state<FundTransferScreenState>(find.byType(FundTransferScreen));
-      expect(state.userAccounts.length, 1);
-      expect(state.userAccounts.first.bankName, 'Axis Bank');
-      expect(state.fromAccountId, state.userAccounts.first.id);
-
-      // Verify on-screen selector now displays Axis Bank •••• 5678
-      expect(find.text('Axis Bank •••• 5678'), findsOneWidget);
+      expect(state.userAccounts, isEmpty);
     });
   });
 }

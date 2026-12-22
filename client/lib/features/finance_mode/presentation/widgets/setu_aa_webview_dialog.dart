@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
-import '../../data/finance_mode_repository.dart';
 
 class SetuAaWebviewDialog extends StatefulWidget {
   final String redirectUrl;
@@ -101,22 +100,11 @@ class _SetuAaWebviewDialogState extends State<SetuAaWebviewDialog> {
     if (_isCompleted) return;
     _isCompleted = true;
 
-    try {
-      final uri = Uri.parse(url);
-      final consentId = uri.queryParameters['consentId'] ?? 'cst_done';
-      final bankName = uri.queryParameters['bankName'] ?? 'State Bank of India';
-      final accountNumber = uri.queryParameters['accountNumber'] ?? 'XXXXXX4829';
-
-      // Ensure persistence with backend
-      await FinanceModeRepository().completeSetuAaConsent(
-        consentId: consentId,
-        bankName: bankName,
-        accountNumber: accountNumber,
-      );
-    } catch (_) {}
-
     if (mounted) {
-      Navigator.of(context).pop(true);
+      setState(() {
+        _isLoading = false;
+        _errorMessage = 'Bank consent could not be independently verified.';
+      });
     }
   }
 
@@ -187,7 +175,9 @@ class _SetuAaWebviewDialogState extends State<SetuAaWebviewDialog> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
                         children: [
                           const Text(
                             'Setu AA Gateway',
@@ -197,7 +187,6 @@ class _SetuAaWebviewDialogState extends State<SetuAaWebviewDialog> {
                               fontWeight: FontWeight.w800,
                             ),
                           ),
-                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(

@@ -1,10 +1,10 @@
 const express = require('express');
 const DashboardController = require('../controllers/dashboard.controller');
-const { optionalAuth } = require('../middleware/auth.middleware');
+const { authenticateToken } = require('../middleware/auth.middleware');
 
 const router = express.Router();
 
-router.use(optionalAuth);
+router.use(authenticateToken);
 
 // GET /api/v1/dashboard/metrics or /api/dashboard/metrics
 router.get('/metrics', DashboardController.getMetrics);

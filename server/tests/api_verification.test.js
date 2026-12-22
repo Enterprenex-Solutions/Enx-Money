@@ -1,3 +1,4 @@
+const { createVerifiedTestUser } = require('./helpers/verifiedUser');
 const request = require('supertest');
 const app = require('../src/app');
 const { initDb } = require('../src/config/db.config');
@@ -11,19 +12,14 @@ describe('ENX Money — Comprehensive Production API & Auth Verification', () =>
   beforeAll(async () => {
     await initDb();
 
-    // Register a test user for the suite
-    const regRes = await request(app)
-      .post('/api/v1/auth/register')
-      .send({
-        name: 'Verification Lead',
-        email: testEmail,
-        password: 'StrongPassword123!',
-        businessName: 'ENX Global Enterprises',
-      });
+    const fixture = await createVerifiedTestUser({
+      name: 'Verification Lead',
+      email: testEmail,
+      phone: '+919111100099',
+      password: 'StrongPassword123!',
+    });
 
-    if (regRes.body.data && regRes.body.data.accessToken) {
-      authToken = regRes.body.data.accessToken;
-    }
+    authToken = fixture.accessToken;
   });
 
   // 1. Health Check Suite

@@ -147,26 +147,19 @@ class ApiClient {
   /// Sanitized request logging (Never log OTPs, passwords, secrets)
   void _logRequest(String method, Uri url, [Map<String, dynamic>? body]) {
     if (!kDebugMode) return;
-    final sanitizedBody = body != null ? _sanitizePayload(body) : null;
-    debugPrint('[HTTP Request] $method ${url.scheme}://${url.host}${url.path} '
-        '${sanitizedBody != null ? "Body: $sanitizedBody" : ""} '
-        '(Auth: ${_authToken != null ? "Token Attached" : "None"})');
+    debugPrint('[HTTP Request] $method ${url.path} '
+        '${body != null ? "(Request body omitted)" : ""}');
   }
 
-  /// Sanitized response logging
-  void _logResponse(String method, Uri url, http.Response response, int durationMs) {
+  void _logResponse(
+    String method,
+    Uri url,
+    http.Response response,
+    int durationMs,
+  ) {
     if (!kDebugMode) return;
-    final contentType = response.headers['content-type'] ?? 'unknown';
-    String bodyPreview = response.body;
-    if (bodyPreview.length > 250) {
-      bodyPreview = '${bodyPreview.substring(0, 250)}... [truncated]';
-    }
-    bodyPreview = bodyPreview.replaceAllMapped(
-      RegExp(r'"(token|password|otp|jwt|secret|accessToken|refreshToken)":\s*"[^"]*"', caseSensitive: false),
-      (match) => '"${match[1]}":"[REDACTED]"',
-    );
-    debugPrint('[HTTP Response] $method ${url.path} (Base: ${url.scheme}://${url.host}:${url.port}) '
-        '-> Status: ${response.statusCode}, Content-Type: $contentType, Time: ${durationMs}ms, Body: $bodyPreview');
+    debugPrint('[HTTP Response] $method ${url.path} '
+        'Status: ${response.statusCode}, Time: ${durationMs}ms');
   }
 
   void _logNetworkException(String method, Uri url, dynamic error) {
@@ -174,25 +167,7 @@ class ApiClient {
     debugPrint('[HTTP Network Exception] $method ${url.host}${url.path} -> $error');
   }
 
-  Map<String, dynamic> _sanitizePayload(Map<String, dynamic> data) {
-    final copy = Map<String, dynamic>.from(data);
-    const sensitiveKeys = {
-      'password',
-      'otp',
-      'token',
-      'secret',
-      'accessToken',
-      'refreshToken',
-      'jwt',
-      'code'
-    };
-    for (final key in copy.keys) {
-      if (sensitiveKeys.any((s) => key.toLowerCase().contains(s))) {
-        copy[key] = '[REDACTED]';
-      }
-    }
-    return copy;
-  }
+
 
   List<String> _getCandidateUrls() {
     final list = <String>[];
@@ -230,8 +205,11 @@ class ApiClient {
     return _executeWithFailover('PATCH', endpoint, body: body);
   }
 
-  Future<Map<String, dynamic>> delete(String endpoint) async {
-    return _executeWithFailover('DELETE', endpoint);
+  Future<Map<String, dynamic>> delete(
+    String endpoint, {
+    Map<String, dynamic>? body,
+  }) async {
+    return _executeWithFailover('DELETE', endpoint, body: body);
   }
 
   /// Core HTTP execution pipeline with:
@@ -244,12 +222,30 @@ class ApiClient {
     String endpoint, {
     Map<String, dynamic>? body,
   }) async {
-    final candidateBases = _getCandidateUrls();
+    const bbpsQaEnabled = bool.fromEnvironment(
+      'BBPS_QA_ENABLED',
+      defaultValue: false,
+    );
+
+    const qaBaseUrl = 'http://127.0.0.1:5050/api/v1';
+
+    final candidateBases = ApiConfig.subscriptionQaEnabled
+        ? <String>[ApiConfig.subscriptionQaBaseUrl]
+        : bbpsQaEnabled
+            ? <String>[qaBaseUrl]
+            : _getCandidateUrls();
     ApiException? lastApiException;
     dynamic lastError;
 
     // Mutating methods generate a consistent idempotency key for all retry attempts
-    final String? idempotencyKey = (method == 'POST' || method == 'PUT' || method == 'PATCH')
+    final bool isExpenseDelete =
+        method == 'DELETE' && endpoint.startsWith('/expenses/');
+
+    final String? idempotencyKey =
+        (method == 'POST' ||
+         method == 'PUT' ||
+         method == 'PATCH' ||
+         isExpenseDelete)
         ? _uuid.v4()
         : null;
 
@@ -257,7 +253,11 @@ class ApiClient {
 
     for (final base in candidateBases) {
       String sanitizedEndpoint = endpoint;
-      if (base.endsWith('/api') && sanitizedEndpoint.startsWith('/api/')) {
+      if (base.endsWith('/api/v1') &&
+          sanitizedEndpoint.startsWith('/api/v1/')) {
+        sanitizedEndpoint = sanitizedEndpoint.substring(7);
+      } else if (base.endsWith('/api') &&
+          sanitizedEndpoint.startsWith('/api/')) {
         sanitizedEndpoint = sanitizedEndpoint.substring(4);
       }
       final url = Uri.parse('$base$sanitizedEndpoint');
@@ -285,7 +285,11 @@ class ApiClient {
               response = await _client.patch(url, headers: headers, body: encodedBody).timeout(requestTimeout);
               break;
             case 'DELETE':
-              response = await _client.delete(url, headers: headers).timeout(requestTimeout);
+              response = await _client.delete(
+                url,
+                headers: headers,
+                body: body == null ? null : jsonEncode(body),
+              ).timeout(requestTimeout);
               break;
             case 'GET':
             default:

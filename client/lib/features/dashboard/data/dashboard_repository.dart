@@ -53,10 +53,8 @@ class DashboardMetrics {
     final netProfit = (json['netProfit'] as num?)?.toDouble() ?? (sales - expenses);
     final bankLedger = (json['bankLedgerTotal'] as num?)?.toDouble() ?? 0.0;
 
-    double balance = (json['totalBusinessBalance'] as num?)?.toDouble() ?? (inflow - outflow);
-    if (balance == 0.0 && bankLedger > 0) {
-      balance = bankLedger;
-    }
+    final double balance = (json['totalBusinessBalance'] as num?)?.toDouble() ?? (inflow - outflow);
+
 
     return DashboardMetrics(
       totalBusinessBalance: balance,
@@ -84,31 +82,25 @@ class DashboardRepository {
 
   /// Fetch live business metrics from backend /dashboard/metrics
   Future<DashboardMetrics> getMetrics({double fallbackReceivable = 0.0}) async {
+    _cachedMetrics = DashboardMetrics.empty();
+
     try {
       final response = await _apiClient.get(ApiConfig.dashboardMetrics);
-      if (response['success'] == true && response['data'] != null) {
-        _cachedMetrics = DashboardMetrics.fromJson(response['data'] as Map<String, dynamic>);
-        return _cachedMetrics;
+
+      if (response['success'] != true ||
+          response['data'] is! Map<String, dynamic>) {
+        throw StateError('Unable to retrieve dashboard metrics');
       }
-    } catch (e) {
-      debugPrint('[DashboardRepository] getMetrics error: $e');
-    }
 
-    // Fallback: If backend is offline or customer receivable is positive while metrics are 0
-    if (_cachedMetrics.sales == 0.0 && fallbackReceivable > 0.0) {
-      _cachedMetrics = DashboardMetrics(
-        totalBusinessBalance: fallbackReceivable,
-        totalInflow: fallbackReceivable,
-        totalOutflow: 0.0,
-        sales: fallbackReceivable,
-        expenses: 0.0,
-        netProfit: fallbackReceivable,
-        outstandingReceivables: fallbackReceivable,
-        outstandingPayables: 0.0,
-        bankLedgerTotal: 0.0,
+      _cachedMetrics = DashboardMetrics.fromJson(
+        response['data'] as Map<String, dynamic>,
       );
-    }
 
-    return _cachedMetrics;
+      return _cachedMetrics;
+    } catch (e) {
+      _cachedMetrics = DashboardMetrics.empty();
+      debugPrint('[DashboardRepository] getMetrics failed');
+      rethrow;
+    }
   }
 }

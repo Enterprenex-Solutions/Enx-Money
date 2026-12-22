@@ -223,6 +223,7 @@ async function initDb() {
       user: dbUser,
       password: dbPassword,
       database: dbName,
+      timezone: process.env.DB_TIMEZONE || 'local',
       waitForConnections: true,
       connectionLimit: config.DB.CONNECTION_LIMIT,
       queueLimit: 0,
@@ -257,6 +258,7 @@ async function createTables() {
       is_biometric_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
       is_email_verified BOOLEAN NOT NULL DEFAULT TRUE,
+      is_mobile_verified BOOLEAN NOT NULL DEFAULT FALSE,
       last_login_at DATETIME DEFAULT NULL,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -266,6 +268,91 @@ async function createTables() {
   `;
 
   await pool.query(usersTable);
+
+  // Durable security questions and session revocation.
+  const userColumnMigrations = [
+    ['security_questions', 'JSON DEFAULT NULL'],
+    ['session_version', 'INT UNSIGNED NOT NULL DEFAULT 0'],
+    ['consent_given', 'BOOLEAN DEFAULT NULL'],
+    ['consent_timestamp', 'DATETIME(3) DEFAULT NULL'],
+    ['is_adult', 'BOOLEAN DEFAULT NULL'],
+  ];
+
+  for (const [column, definition] of userColumnMigrations) {
+    const [columns] = await pool.query(
+      `SELECT COLUMN_NAME
+       FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE()
+         AND TABLE_NAME = 'users'
+         AND COLUMN_NAME = ?`,
+      [column]
+    );
+
+    if (columns.length === 0) {
+      try {
+        await pool.query(
+          `ALTER TABLE users ADD COLUMN ${column} ${definition}`
+        );
+      } catch (err) {
+        if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+      }
+    }
+  }
+
+
+  // Persist mobile verification without trusting legacy phone numbers.
+  const [mobileColumns] = await pool.query(`
+    SELECT COLUMN_NAME
+    FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'users'
+      AND COLUMN_NAME = 'is_mobile_verified'
+  `);
+
+  if (mobileColumns.length === 0) {
+    try {
+      await pool.query(`
+        ALTER TABLE users
+        ADD COLUMN is_mobile_verified BOOLEAN NOT NULL DEFAULT FALSE
+        AFTER is_email_verified
+      `);
+    } catch (err) {
+      if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+    }
+  }
+
+  // Enforce uniqueness only for verified mobile numbers.
+  const [verifiedPhoneIndexes] = await pool.query(`
+    SELECT INDEX_NAME
+    FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'users'
+      AND INDEX_NAME = 'uq_users_verified_phone'
+  `);
+
+  if (verifiedPhoneIndexes.length === 0) {
+    try {
+      await pool.query(`
+        CREATE UNIQUE INDEX uq_users_verified_phone
+        ON users ((CASE
+          WHEN is_mobile_verified = TRUE THEN phone
+          ELSE NULL
+        END))
+      `);
+    } catch (err) {
+      if (err.code !== 'ER_DUP_KEYNAME') throw err;
+    }
+  }
+
+  // Track consumed registration proofs to prevent replay.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS registration_proof_usage (
+      proof_id VARCHAR(36) PRIMARY KEY,
+      expires_at DATETIME NOT NULL,
+      consumed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_registration_proof_expiry (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  `);
 
   // Safe migrations for existing tables
   try {
@@ -300,7 +387,32 @@ async function createTables() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `;
 
+  const otpLocksTable = `
+    CREATE TABLE IF NOT EXISTS otp_locks (
+      identifier VARCHAR(255) NOT NULL,
+      purpose VARCHAR(50) NOT NULL,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (identifier, purpose)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      COLLATE=utf8mb4_unicode_ci;
+  `;
+
   await pool.query(otpsTable);
+  await pool.query(otpLocksTable);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS security_recovery_attempts (
+      user_id VARCHAR(36) NOT NULL PRIMARY KEY,
+      failed_attempts INT UNSIGNED NOT NULL DEFAULT 0,
+      locked_until DATETIME(3) DEFAULT NULL,
+      updated_at DATETIME(3) NOT NULL
+        DEFAULT CURRENT_TIMESTAMP(3)
+        ON UPDATE CURRENT_TIMESTAMP(3)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      COLLATE=utf8mb4_unicode_ci;
+  `);
+
   await pool.query(tokenBlacklistTable);
 
   const loansTable = `
@@ -769,6 +881,66 @@ async function createTables() {
   await pool.query(subscriptionInvoicesTable);
   await pool.query(couponsTable);
 
+  // Persistent financial accounts
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS finance_accounts (
+      id VARCHAR(64) PRIMARY KEY,
+      user_id VARCHAR(64) NOT NULL,
+      mode VARCHAR(20) NOT NULL,
+      balance DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+      status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+      account_data JSON NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+      INDEX idx_fin_account_user_mode (user_id, mode)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      COLLATE=utf8mb4_unicode_ci;
+  `);
+
+  // Persistent financial transaction records
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS finance_transactions (
+      id VARCHAR(64) PRIMARY KEY,
+      user_id VARCHAR(64) NOT NULL,
+      account_id VARCHAR(64) DEFAULT NULL,
+      mode VARCHAR(20) NOT NULL,
+      type VARCHAR(20) NOT NULL,
+      amount DECIMAL(15,2) NOT NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'PAID',
+      transaction_data JSON NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+      INDEX idx_fin_tx_user_mode (user_id, mode),
+      INDEX idx_fin_tx_account (account_id),
+      INDEX idx_fin_tx_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      COLLATE=utf8mb4_unicode_ci;
+  `);
+
+
+  // Durable expense idempotency records
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS finance_idempotency (
+      scope_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+      user_id VARCHAR(64) NOT NULL,
+      request_method VARCHAR(10) NOT NULL,
+      request_path VARCHAR(255) NOT NULL,
+      fingerprint CHAR(64) NOT NULL,
+      claim_token CHAR(36) DEFAULT NULL,
+      status ENUM('IN_PROGRESS', 'COMPLETED') NOT NULL DEFAULT 'IN_PROGRESS',
+      status_code SMALLINT UNSIGNED DEFAULT NULL,
+      response_data JSON DEFAULT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+      INDEX idx_fin_idempotency_user (user_id),
+      INDEX idx_fin_idempotency_created (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      COLLATE=utf8mb4_unicode_ci;
+  `);
+
   console.log('[Database] Schema initialized. No demo users seeded — production mode.');
 }
 
@@ -777,9 +949,70 @@ async function createTables() {
 /**
  * Execute a SQL query
  */
+const subscriptionTransactionContext =
+  new (require('async_hooks').AsyncLocalStorage)();
+
+let subscriptionTransactionTail = Promise.resolve();
+
+async function withSubscriptionTransaction(callback) {
+  if (isConnected()) {
+    const connection = await pool.getConnection();
+
+    try {
+      await connection.beginTransaction();
+
+      const result = await subscriptionTransactionContext.run(
+        connection,
+        callback
+      );
+
+      await connection.commit();
+      return result;
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  }
+
+  // Serial execution and rollback for local QA storage.
+  const task = subscriptionTransactionTail.then(async () => {
+    const keys = [
+      'subscriptionPayments',
+      'subscriptions',
+      'subscriptionInvoices'
+    ];
+
+    const snapshots = keys.map(key => [
+      key, new Map(inMemoryStore[key])
+    ]);
+
+    try {
+      return await callback();
+    } catch (error) {
+      for (const [key, snapshot] of snapshots) {
+        inMemoryStore[key].clear();
+
+        for (const [id, value] of snapshot) {
+          inMemoryStore[key].set(id, value);
+        }
+      }
+
+      throw error;
+    }
+  });
+
+  subscriptionTransactionTail = task.catch(() => {});
+  return task;
+}
+
 async function query(sql, params) {
   if (pool && !isInMemoryFallback) {
-    const [results] = await pool.query(sql, params);
+    const executor =
+      subscriptionTransactionContext.getStore() || pool;
+
+    const [results] = await executor.query(sql, params);
     return results;
   }
   throw new Error('Database pool not connected');
@@ -792,8 +1025,42 @@ function isConnected() {
   return pool !== null && !isInMemoryFallback;
 }
 
+async function withTransaction(callback) {
+  if (!isConnected()) {
+    throw new Error('Database pool not connected');
+  }
+
+  const connection = await pool.getConnection();
+  let reusable = true;
+
+  try {
+    await connection.beginTransaction();
+
+    const result = await callback(connection);
+
+    await connection.commit();
+    return result;
+  } catch (error) {
+    try {
+      await connection.rollback();
+    } catch (rollbackError) {
+      reusable = false;
+      console.error('[Database] Rollback failed:', rollbackError.message);
+    }
+    throw error;
+  } finally {
+    if (reusable) {
+      connection.release();
+    } else {
+      connection.destroy();
+    }
+  }
+}
+
 module.exports = {
+  withSubscriptionTransaction,
   initDb,
+  withTransaction,
   query,
   isConnected,
   getPool: () => pool,

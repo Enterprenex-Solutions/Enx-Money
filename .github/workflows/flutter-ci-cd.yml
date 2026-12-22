@@ -60,12 +60,12 @@ jobs:
         continue-on-error: true
 
       - name: 🔨 Build Android Release APK
-        run: flutter build apk --release
+        run: flutter build apk --release --flavor consumer
 
       - name: 📤 Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: enx-money-release-apk
-          path: client/build/app/outputs/flutter-apk/app-release.apk
+          path: client/build/app/outputs/flutter-apk/app-consumer-release.apk
           if-no-files-found: error
           retention-days: 30

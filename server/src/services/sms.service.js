@@ -84,12 +84,28 @@ class SmsService {
       };
     }
 
+    if (!/^\d{6}$/.test(String(otp))) {
+      return {
+        success: false,
+        error: 'INVALID_OTP_FORMAT',
+      };
+    }
+
+    // Never contact external SMS providers during automated tests.
+    if (process.env.NODE_ENV === 'test') {
+      return {
+        success: true,
+        provider: 'TEST_SIMULATOR',
+        phone: formattedPhone,
+      };
+    }
+
     const message = `Your ENX Money verification code is ${otp}. Valid for ${expiryMinutes} minutes. Never share this code with anyone.`;
     const maskedPhone = `${formattedPhone.slice(0, 4)}****${formattedPhone.slice(-2)}`;
 
     // 1. Check Fast2SMS (India's leading instant OTP SMS route)
     const fast2smsKey = process.env.FAST2SMS_API_KEY || config.SMS?.FAST2SMS_API_KEY;
-    if (fast2smsKey) {
+    if (fast2smsKey && /^\+91[6-9]\d{9}$/.test(formattedPhone)) {
       try {
         const cleanNumber = formattedPhone.replace(/^\+91/, '').replace(/^0/, '');
         const postData = JSON.stringify({
@@ -117,14 +133,17 @@ class SmsService {
               res.on('end', () => {
                 try {
                   const parsed = JSON.parse(data);
-                  if (parsed.return || parsed.status_code === 200) {
+                  if (
+                    res.statusCode >= 200 &&
+                    res.statusCode < 300 &&
+                    parsed.return === true
+                  ) {
                     resolve(parsed);
                   } else {
-                    reject(new Error(parsed.message || `Fast2SMS code ${parsed.status_code}`));
+                    reject(new Error('Fast2SMS rejected request'));
                   }
                 } catch {
-                  if (res.statusCode >= 200 && res.statusCode < 300) resolve({});
-                  else reject(new Error(`Fast2SMS HTTP ${res.statusCode}: ${data}`));
+                  reject(new Error('Invalid Fast2SMS response'));
                 }
               });
             }
@@ -138,10 +157,10 @@ class SmsService {
           req.end();
         });
 
-        console.log(`[SMS Service] Dispatched Fast2SMS OTP to ${maskedPhone}:`, fastRes.message || 'Success');
+        console.log('[SMS Service] Fast2SMS request accepted');
         return { success: true, provider: 'FAST2SMS', phone: formattedPhone };
       } catch (f2sError) {
-        console.warn(`[SMS Service Warning] Fast2SMS dispatch failed: ${f2sError.message}`);
+        console.warn(`[SMS Service Warning] Fast2SMS dispatch failed`);
       }
     }
 
@@ -196,7 +215,7 @@ class SmsService {
         console.log(`[SMS Service] Dispatched Twilio OTP to ${maskedPhone}`);
         return { success: true, provider: 'TWILIO', phone: formattedPhone };
       } catch (twilioError) {
-        console.warn(`[SMS Service Warning] Twilio dispatch failed: ${twilioError.message}`);
+        console.warn(`[SMS Service Warning] Twilio dispatch failed`);
       }
     }
 
@@ -237,7 +256,7 @@ class SmsService {
           return { success: true, provider: 'AWS_SNS', phone: formattedPhone };
         }
       } catch (awsError) {
-        console.warn(`[SMS Service Warning] AWS SNS dispatch failed: ${awsError.message}`);
+        console.warn(`[SMS Service Warning] AWS SNS dispatch failed`);
       }
     }
 
@@ -248,6 +267,9 @@ class SmsService {
     if (gatewayUrl) {
       try {
         const url = new URL(gatewayUrl);
+        if (url.protocol !== 'https:') {
+          throw new Error('SMS gateway must use HTTPS');
+        }
         const postData = JSON.stringify({
           phone: formattedPhone,
           message,
@@ -289,14 +311,8 @@ class SmsService {
         console.log(`[SMS Service] Dispatched Gateway OTP to ${maskedPhone}`);
         return { success: true, provider: 'GATEWAY', phone: formattedPhone };
       } catch (gwErr) {
-        console.warn(`[SMS Service Warning] Gateway dispatch failed: ${gwErr.message}`);
+        console.warn(`[SMS Service Warning] Gateway dispatch failed`);
       }
-    }
-
-    // 4. In development or test environments, simulate cleanly
-    if (process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test') {
-      console.log(`[SMS Service DEV] Simulated SMS to ${maskedPhone}`);
-      return { success: true, provider: 'SIMULATED_DEV', phone: formattedPhone };
     }
 
     return {

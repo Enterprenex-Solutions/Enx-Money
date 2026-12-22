@@ -69,6 +69,11 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            if (project.findProperty("subscriptionQa") == "true") {
+                applicationIdSuffix = ".subscriptionqa"
+            }
+        }
         release {
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")

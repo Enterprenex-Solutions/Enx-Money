@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/theme/theme_controller.dart';
 import '../../../../core/widgets/buttons/primary_button.dart';
@@ -68,9 +67,17 @@ class AutopayMandatesScreenState extends State<AutopayMandatesScreen> {
 
   Future<void> _toggleMandatePause(MandateModel mandate) async {
     final newStatus = mandate.isActive ? 'Paused' : 'Active';
+    bool updated = false;
     try {
-      await _repository.updateMandateStatus(mandate.id, newStatus);
+      updated = await _repository.updateMandateStatus(mandate.id, newStatus);
     } catch (_) {}
+
+    if (!updated) {
+      if (mounted) {
+        NotificationService.showError('Mandate status could not be verified.');
+      }
+      return;
+    }
     if (mounted) {
       setState(() {
         final index = mandates.indexWhere((m) => m.id == mandate.id);
@@ -122,9 +129,17 @@ class AutopayMandatesScreenState extends State<AutopayMandatesScreen> {
     );
 
     if (shouldRevoke == true) {
+      bool revoked = false;
       try {
-        await _repository.revokeMandate(mandate.id);
+        revoked = await _repository.revokeMandate(mandate.id);
       } catch (_) {}
+
+      if (!revoked) {
+        if (mounted) {
+          NotificationService.showError('Mandate cancellation could not be verified.');
+        }
+        return;
+      }
       if (mounted) {
         setState(() {
           mandates.removeWhere((m) => m.id == mandate.id);
@@ -340,204 +355,7 @@ class AutopayMandatesScreenState extends State<AutopayMandatesScreen> {
     required String sourceBank,
     required String sourceAccountId,
   }) {
-    final pinCtrl = TextEditingController();
-    bool isAuthorizing = false;
-
-    final isDark = ThemeController().isDarkTheme(context);
-    final modalBg = isDark ? const Color(0xFF1E293B) : const Color(0xFFFFFFFF);
-    final textColor = isDark ? const Color(0xFFFFFFFF) : const Color(0xFF0F172A);
-    final subtextColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-    final borderColor = isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: modalBg,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (authCtx) {
-        return StatefulBuilder(
-          builder: (context, setAuthState) {
-            return SafeArea(
-              child: Padding(
-                padding: EdgeInsets.only(
-                  left: 20,
-                  right: 20,
-                  top: 16,
-                  bottom: MediaQuery.of(authCtx).viewInsets.bottom + 20,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: borderColor,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Authorize AutoPay Mandate',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: textColor),
-                        ),
-                        IconButton(
-                          icon: Icon(Icons.close, color: subtextColor, size: 20),
-                          onPressed: () => Navigator.pop(authCtx),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Mandate Summary Card
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: borderColor),
-                      ),
-                      child: Column(
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text('Mandate Title', style: TextStyle(color: subtextColor, fontSize: 13)),
-                              Text(name, style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.w700)),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text('Debit Frequency', style: TextStyle(color: subtextColor, fontSize: 13)),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF3B82F6).withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  frequency.toUpperCase(),
-                                  style: const TextStyle(color: Color(0xFF3B82F6), fontSize: 11, fontWeight: FontWeight.w700),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text('Max Limit Per Cycle', style: TextStyle(color: subtextColor, fontSize: 13)),
-                              Text('₹${maxLimit.toStringAsFixed(2)}', style: const TextStyle(color: AppColors.primaryGreen, fontSize: 15, fontWeight: FontWeight.w800)),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text('Source Account', style: TextStyle(color: subtextColor, fontSize: 13)),
-                              Text(sourceBank, style: TextStyle(color: textColor, fontSize: 13, fontWeight: FontWeight.w600)),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text('Destination VPA', style: TextStyle(color: subtextColor, fontSize: 13)),
-                              const Text('enxmoney@bank', style: TextStyle(color: Color(0xFF3B82F6), fontSize: 13, fontWeight: FontWeight.w700)),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-
-                    // UPI PIN Field
-                    FintechTextField(
-                      controller: pinCtrl,
-                      label: 'Enter 4 or 6-Digit UPI PIN to Authorize',
-                      hintText: '••••••',
-                      obscureText: true,
-                      keyboardType: TextInputType.number,
-                      maxLength: 6,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(6),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-
-                    PrimaryButton(
-                      text: 'Authorize AutoPay Mandate',
-                      icon: Icons.verified_user_rounded,
-                      isLoading: isAuthorizing,
-                      onPressed: () async {
-                        final pin = pinCtrl.text.trim();
-                        if (pin.length < 4 || pin.length > 6) {
-                          NotificationService.showError('Please enter your 4 or 6-digit UPI PIN');
-                          return;
-                        }
-
-                        setAuthState(() => isAuthorizing = true);
-
-                        MandateModel? newMandate;
-                        try {
-                          newMandate = await _repository.createMandate(
-                            name: name,
-                            frequency: frequency,
-                            maxLimit: maxLimit,
-                            startDate: startDate,
-                            isUntilCancelled: isUntilCancelled,
-                            sourceAccountId: sourceAccountId,
-                            sourceBankName: sourceBank,
-                            upiPin: pin,
-                          );
-                        } catch (_) {
-                          newMandate = null;
-                        }
-                        newMandate ??= MandateModel(
-                          id: 'man_${DateTime.now().millisecondsSinceEpoch}',
-                          name: name,
-                          frequency: frequency,
-                          maxLimit: maxLimit,
-                          startDate: startDate,
-                          endDate: isUntilCancelled ? '2099-12-31' : '2027-12-31',
-                          isUntilCancelled: isUntilCancelled,
-                          status: 'ACTIVE',
-                          sourceAccountId: sourceAccountId,
-                          sourceBankName: sourceBank,
-                          createdAt: DateTime.now().toIso8601String(),
-                        );
-
-                        if (mounted) {
-                          setAuthState(() => isAuthorizing = false);
-                          Navigator.pop(authCtx);
-
-                          setState(() {
-                            mandates.insert(0, newMandate!);
-                          });
-                          NotificationService.showSuccess('AutoPay Mandate "$name" authorized successfully!');
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
+    NotificationService.showError('AutoPay registration is pending payment provider integration.');
   }
 
   @override

@@ -5,10 +5,20 @@ class EmailService {
   /**
    * Send OTP Verification Email
    */
-  static async sendOtpEmail({ email, otp, expiryMinutes = 5 }) {
+  static async sendOtpEmail({ email, otp, expiryMinutes = 5, purpose = 'AUTH' }) {
     const transporter = getTransporter();
 
-    const subject = `Your ENX Money Verification Code: ${otp}`;
+    const isDeletion = purpose === 'ACCOUNT_DELETION';
+
+    const subject = isDeletion
+      ? 'ENX Money Account Deletion Confirmation'
+      : 'Your ENX Money Verification Code';
+
+    const instruction = isDeletion
+      ? 'Use this code only if you requested closure of your ENX Money account. Confirming this request will disable account access. If you did not request deletion, ignore this email.'
+      : purpose === 'RESET_PASSWORD'
+        ? 'Use this verification code to reset your ENX Money password.'
+        : 'Use the verification code below to log in or register for your ENX Money account.';
     const html = `
       <!DOCTYPE html>
       <html lang="en">
@@ -41,7 +51,7 @@ class EmailService {
           </div>
           <div class="content">
             <h2 class="title">Security Verification Code</h2>
-            <p class="subtitle">Use the verification code below to log in or register for your ENX Money account.</p>
+            <p class="subtitle">${instruction}</p>
             <div class="otp-card">
               <div class="otp-code">${otp}</div>
             </div>
@@ -58,7 +68,7 @@ class EmailService {
       </html>
     `;
 
-    const text = `Your ENX Money verification code is: ${otp}. It will expire in ${expiryMinutes} minutes. Do not share this code with anyone.`;
+    const text = `${instruction} Your ENX Money verification code is: ${otp}. It will expire in ${expiryMinutes} minutes. Do not share this code with anyone.`;
 
     const mailOptions = {
       from: config.SMTP.FROM,

@@ -2,6 +2,36 @@ const bcrypt = require('bcryptjs');
 const db = require('../config/db.config');
 const UserModel = require('../models/user.model');
 const TokenService = require('../services/token.service');
+const SmsService = require('../services/sms.service');
+const SecurityRecoveryModel = require('../models/securityRecovery.model');
+
+
+async function findRecoveryUser(identifier) {
+  if (!db.isConnected() && process.env.NODE_ENV !== 'test') {
+    const error = new Error('Recovery database unavailable');
+    error.statusCode = 503;
+    throw error;
+  }
+
+  const lookup = identifier.trim().toLowerCase();
+
+  const user = lookup.includes('@')
+    ? await UserModel.findByEmail(lookup)
+    : await UserModel.findByVerifiedPhone(
+        SmsService.formatToE164(lookup)
+      );
+
+  if (!user || String(user.status).toUpperCase() !== 'ACTIVE') {
+    return null;
+  }
+
+  if (lookup.includes('@') && !user.is_email_verified) {
+    return null;
+  }
+
+  return user;
+}
+
 const { successResponse, errorResponse } = require('../utils/response.util');
 
 const STANDARD_SECURITY_QUESTIONS = [
@@ -12,11 +42,6 @@ const STANDARD_SECURITY_QUESTIONS = [
   { id: 'q5', text: "What city was your mother born in?" },
   { id: 'q6', text: "What was your childhood nickname?" },
 ];
-
-// In-memory rate limiting store for failed verification attempts: identifier -> { count, lockedUntil }
-const _attemptStore = new Map();
-const MAX_FAILED_ATTEMPTS = 5;
-const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes
 
 class SecurityQuestionsController {
   /**
@@ -123,7 +148,7 @@ class SecurityQuestionsController {
         return errorResponse(res, { statusCode: 400, message: 'Email or mobile number is required' });
       }
 
-      const user = await UserModel.findByIdentifier(lookup) || await UserModel.findByEmail(lookup);
+      const user = await findRecoveryUser(lookup);
       if (!user) {
         return errorResponse(res, { statusCode: 404, message: 'No registered account found with this identifier' });
       }
@@ -171,20 +196,7 @@ class SecurityQuestionsController {
         return errorResponse(res, { statusCode: 400, message: 'Answers array is required' });
       }
 
-      // Check Rate Limiting
-      const now = Date.now();
-      const attemptData = _attemptStore.get(lookup) || { count: 0, lockedUntil: 0 };
-
-      if (attemptData.lockedUntil > now) {
-        const remainingMinutes = Math.ceil((attemptData.lockedUntil - now) / 60000);
-        return errorResponse(res, {
-          statusCode: 429,
-          code: 'TOO_MANY_FAILED_ATTEMPTS',
-          message: `Too many failed attempts. Account recovery locked for ${remainingMinutes} minute(s).`,
-        });
-      }
-
-      const user = await UserModel.findByIdentifier(lookup) || await UserModel.findByEmail(lookup);
+      const user = await findRecoveryUser(lookup);
       if (!user) {
         return errorResponse(res, { statusCode: 404, message: 'User not found' });
       }
@@ -203,48 +215,52 @@ class SecurityQuestionsController {
         questionMap.set(q.questionId, q);
       }
 
-      let allCorrect = answers.length === configured.length;
+      const result = await SecurityRecoveryModel.verifyAttempt(
+        user.id,
+        async () => {
+          if (answers.length !== configured.length) {
+            return false;
+          }
 
-      for (const submitted of answers) {
-        const qId = (submitted.questionId || submitted.id || '').trim();
-        const rawAnswer = (submitted.answer || '').trim().toLowerCase();
+          const submittedIds = new Set();
 
-        const stored = questionMap.get(qId);
-        if (!stored || !stored.answerHash) {
-          allCorrect = false;
-          break;
+          for (const submitted of answers) {
+            const qId = (submitted.questionId || submitted.id || '').trim();
+            const rawAnswer = (submitted.answer || '').trim().toLowerCase();
+
+            if (submittedIds.has(qId)) return false;
+            submittedIds.add(qId);
+
+            const stored = questionMap.get(qId);
+
+            if (!stored || !stored.answerHash) return false;
+
+            if (!(await bcrypt.compare(rawAnswer, stored.answerHash))) {
+              return false;
+            }
+          }
+
+          return true;
         }
+      );
 
-        const isMatch = await bcrypt.compare(rawAnswer, stored.answerHash);
-        if (!isMatch) {
-          allCorrect = false;
-          break;
-        }
+      if (result.locked) {
+        return errorResponse(res, {
+          statusCode: 429,
+          code: 'TOO_MANY_FAILED_ATTEMPTS',
+          message: 'Too many incorrect answers. Account recovery temporarily locked.',
+        });
       }
 
-      if (!allCorrect) {
-        attemptData.count += 1;
-        if (attemptData.count >= MAX_FAILED_ATTEMPTS) {
-          attemptData.lockedUntil = now + LOCKOUT_DURATION_MS;
-          _attemptStore.set(lookup, attemptData);
-          return errorResponse(res, {
-            statusCode: 429,
-            code: 'TOO_MANY_FAILED_ATTEMPTS',
-            message: 'Too many incorrect answers. Verification locked for 15 minutes.',
-          });
-        }
+      if (!result.success) {
+        const remaining = Math.max(0, 5 - result.failedAttempts);
 
-        _attemptStore.set(lookup, attemptData);
-        const remaining = MAX_FAILED_ATTEMPTS - attemptData.count;
         return errorResponse(res, {
           statusCode: 400,
           code: 'INCORRECT_ANSWERS',
           message: `One or more answers are incorrect. You have ${remaining} attempt(s) remaining.`,
         });
       }
-
-      // Successful verification: clear failed attempts
-      _attemptStore.delete(lookup);
 
       // Generate secure 15-minute reset token
       const resetToken = TokenService.signResetToken(user);

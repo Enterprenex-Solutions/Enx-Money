@@ -5,6 +5,21 @@
 
 const db = require('../config/db.config');
 const FinanceProfileModel = require('./financeProfile.model');
+const FinanceAccountRepository = require('../repositories/financeAccount.repository');
+const FinanceTransactionRepository = require('../repositories/financeTransaction.repository');
+
+function usePersistentTransactionStorage() {
+  if (db.isConnected()) {
+    return true;
+  }
+
+  if (process.env.NODE_ENV !== 'test') {
+    throw new Error('Financial transaction database unavailable');
+  }
+
+  return false;
+}
+
 
 const _transactionsStore = db.inMemoryStore.transactions;
 const _recurringStore = new Map();
@@ -206,7 +221,9 @@ class TransactionModel {
     status,
     supplierId,
   } = {}) {
-    let list = Array.from(_transactionsStore.values());
+    let list = usePersistentTransactionStorage()
+      ? await FinanceTransactionRepository.findAll(userId)
+      : Array.from(_transactionsStore.values());
     if (userId) {
       list = list.filter(tx => String(tx.userId) === String(userId));
     } else if (process.env.NODE_ENV !== 'test') {
@@ -261,15 +278,31 @@ class TransactionModel {
   }
 
   static async findById(id) {
+    if (usePersistentTransactionStorage()) {
+      return FinanceTransactionRepository.findById(id);
+    }
+
     return _transactionsStore.get(id) || null;
   }
 
   /**
    * Create New Financial Transaction with Account Balance Sync
    */
-  static async create(data) {
-    const amount = Number(data.amount);
-    if (isNaN(amount) || amount <= 0) {
+  static async create(data, connection = null) {
+    const persistent = usePersistentTransactionStorage();
+
+    if (persistent && !connection) {
+      return db.withTransaction(conn =>
+        this.create(data, conn)
+      );
+    }
+
+    if (connection && !persistent) {
+      throw new Error('Persistent database unavailable');
+    }
+
+    const amount = Number(Number(data.amount).toFixed(2));
+    if (!Number.isFinite(amount) || amount <= 0) {
       throw new Error('Transaction amount must be a valid number greater than zero.');
     }
 
@@ -277,29 +310,25 @@ class TransactionModel {
     const mode = (data.accountType || data.mode || 'BUSINESS').toUpperCase();
     const type = (data.type || 'CREDIT').toUpperCase();
 
-    let accountName = data.accountName || '';
-    if (data.accountId) {
-      const acc = await FinanceProfileModel.getAccountById(data.accountId);
-      if (acc) accountName = acc.name;
-    }
-
+    let accountName = '';
     const now = new Date();
     const status = (data.status || 'PAID').toUpperCase();
 
     if (data.accountId) {
-      const acc = await FinanceProfileModel.getAccountById(data.accountId, data.userId || 1);
-      if (acc) accountName = acc.accountName || acc.name || accountName;
-    }
-
-    // Sync account balance if paid
-    if (status === 'PAID' && data.accountId) {
-      try {
-        if (type === 'DEBIT') {
-          await FinanceProfileModel.updateAccountBalance(data.accountId, -Number(amount.toFixed(2)));
-        } else if (type === 'CREDIT') {
-          await FinanceProfileModel.updateAccountBalance(data.accountId, Number(amount.toFixed(2)));
-        }
-      } catch (_) {}
+      const acc = persistent
+        ? await FinanceAccountRepository.findById(
+            data.accountId, data.userId || 1, connection, true
+          )
+        : await FinanceProfileModel.getAccountById(
+            data.accountId, data.userId || 1
+          );
+      if (!acc) {
+        throw new Error('Account not found, inactive, or unauthorized.');
+      }
+      if (acc.mode !== mode) {
+        throw new Error('Account mode does not match transaction mode.');
+      }
+      accountName = acc.accountName || acc.name || accountName;
     }
 
     const tx = {
@@ -319,6 +348,7 @@ class TransactionModel {
       referenceId: data.referenceId || data.invoiceNumber || '',
       supplierId: data.supplierId || null,
       supplierName: data.supplierName || null,
+      taxType: data.taxType ?? null,
       gstRate: Number(data.gstRate) || 0,
       gstin: data.gstin ? data.gstin.trim().toUpperCase() : '',
       taxableAmount: Number(data.taxableAmount) || 0,
@@ -334,6 +364,49 @@ class TransactionModel {
       updatedAt: now.toISOString(),
     };
 
+    if (persistent) {
+        if (tx.accountId) {
+          const account = await FinanceAccountRepository.findById(
+            tx.accountId, tx.userId, connection, true
+          );
+
+          if (!account) {
+            throw new Error('Account not found, inactive, or unauthorized.');
+          }
+
+          if (account.mode !== tx.accountType) {
+            throw new Error('Account mode does not match transaction mode.');
+          }
+
+          tx.accountName = account.accountName || tx.accountName;
+
+          if (['PAID', 'SETTLED'].includes(tx.status)) {
+            if (tx.type === 'DEBIT') {
+              await FinanceAccountRepository.updateBalance(
+                tx.accountId, -tx.amount, connection
+              );
+            } else if (tx.type === 'CREDIT') {
+              await FinanceAccountRepository.updateBalance(
+                tx.accountId, tx.amount, connection
+              );
+            }
+          }
+        }
+
+        await FinanceTransactionRepository.create(tx, connection);
+
+        return tx;
+    }
+
+    // Sync account balance if paid
+    if (['PAID', 'SETTLED'].includes(status) && data.accountId) {
+      if (type === 'DEBIT') {
+        await FinanceProfileModel.updateAccountBalance(data.accountId, -Number(amount.toFixed(2)));
+      } else if (type === 'CREDIT') {
+        await FinanceProfileModel.updateAccountBalance(data.accountId, Number(amount.toFixed(2)));
+      }
+    }
+
     _transactionsStore.set(id, tx);
     db.saveResilienceStore();
     return tx;
@@ -342,8 +415,18 @@ class TransactionModel {
   /**
    * Update Financial Transaction / Expense with balance reconciliation
    */
-  static async update(id, userId, updates = {}) {
-    const tx = _transactionsStore.get(id);
+  static async update(id, userId, updates = {}, connection = null) {
+    const persistent = usePersistentTransactionStorage();
+
+    if (persistent && !connection) {
+      return db.withTransaction(conn =>
+        this.update(id, userId, updates, conn)
+      );
+    }
+
+    const tx = persistent
+      ? await FinanceTransactionRepository.findById(id, connection, true)
+      : _transactionsStore.get(id);
     if (!tx || (userId && String(tx.userId) !== String(userId))) {
       return null;
     }
@@ -352,25 +435,50 @@ class TransactionModel {
     const oldAccountId = tx.accountId;
     const oldStatus = tx.status || 'PAID';
 
-    const newAmount = updates.amount !== undefined ? Number(updates.amount) : oldAmount;
+    const newAmount = updates.amount !== undefined
+      ? Number(Number(updates.amount).toFixed(2))
+      : oldAmount;
+
+    if (!Number.isFinite(newAmount) || newAmount <= 0) {
+      throw new Error('Transaction amount must be a valid number greater than zero.');
+    }
     const newAccountId = updates.accountId !== undefined ? updates.accountId : oldAccountId;
     const newStatus = updates.status !== undefined ? updates.status.toUpperCase() : oldStatus;
 
-    // Account Balance Reconciliation if this is a DEBIT transaction
-    if (tx.type === 'DEBIT') {
-      try {
-        if (oldStatus === 'PAID' && oldAccountId) {
-          await FinanceProfileModel.updateAccountBalance(oldAccountId, oldAmount);
-        }
-        if (newStatus === 'PAID' && newAccountId) {
-          await FinanceProfileModel.updateAccountBalance(newAccountId, -newAmount);
-        }
-      } catch (_) {}
+    if (!Number.isFinite(newAmount) || newAmount <= 0) {
+      throw new Error('Invalid transaction amount');
     }
 
-    let accountName = tx.accountName;
+    // Validate accounts before modifying balances
+    for (const accountId of new Set([oldAccountId, newAccountId])) {
+      if (!accountId) continue;
+
+      const acc = persistent
+        ? await FinanceAccountRepository.findById(
+            accountId, tx.userId, connection
+          )
+        : await FinanceProfileModel.getAccountById(
+            accountId, tx.userId
+          );
+
+      if (!acc) {
+        throw new Error('Account not found, inactive, or unauthorized.');
+      }
+
+      if (acc.mode !== tx.accountType) {
+        throw new Error('Account mode does not match transaction mode.');
+      }
+    }
+
+    let accountName = newAccountId ? tx.accountName : 'Direct Cash';
     if (newAccountId && newAccountId !== oldAccountId) {
-      const acc = await FinanceProfileModel.getAccountById(newAccountId, userId);
+      const acc = persistent
+        ? await FinanceAccountRepository.findById(
+            newAccountId, tx.userId, connection
+          )
+        : await FinanceProfileModel.getAccountById(
+            newAccountId, tx.userId
+          );
       if (acc) accountName = acc.accountName || acc.name || accountName;
     }
 
@@ -386,6 +494,9 @@ class TransactionModel {
       time: updates.time || tx.time,
       supplierId: updates.supplierId !== undefined ? updates.supplierId : tx.supplierId,
       supplierName: updates.supplierName !== undefined ? updates.supplierName : tx.supplierName,
+      taxType: updates.taxType !== undefined
+        ? updates.taxType
+        : (tx.taxType ?? null),
       gstRate: updates.gstRate !== undefined ? Number(updates.gstRate) : tx.gstRate,
       gstin: updates.gstin !== undefined ? updates.gstin.trim().toUpperCase() : tx.gstin,
       taxableAmount: updates.taxableAmount !== undefined ? Number(updates.taxableAmount) : tx.taxableAmount,
@@ -399,6 +510,83 @@ class TransactionModel {
       updatedAt: new Date().toISOString(),
     };
 
+    if (persistent) {
+      // Acquire account locks in a consistent order.
+      const accountIds = [...new Set(
+        [oldAccountId, newAccountId].filter(Boolean)
+      )].sort();
+
+      for (const accountId of accountIds) {
+        const account = await FinanceAccountRepository.findById(
+          accountId, tx.userId, connection, true
+        );
+
+        if (!account) {
+          throw new Error('Account not found, inactive, or unauthorized.');
+        }
+
+        if (account.mode !== tx.accountType) {
+          throw new Error('Account mode does not match transaction mode.');
+        }
+      }
+
+      const adjustments = new Map();
+      const direction = tx.type === 'DEBIT'
+        ? -1
+        : tx.type === 'CREDIT' ? 1 : 0;
+
+      const addAdjustment = (accountId, amount) => {
+        adjustments.set(
+          accountId,
+          Number(((adjustments.get(accountId) || 0) + amount).toFixed(2))
+        );
+      };
+
+      if (direction !== 0) {
+        if (oldAccountId && ['PAID', 'SETTLED'].includes(oldStatus)) {
+          addAdjustment(oldAccountId, -direction * oldAmount);
+        }
+
+        if (newAccountId && ['PAID', 'SETTLED'].includes(newStatus)) {
+          addAdjustment(newAccountId, direction * newAmount);
+        }
+      }
+
+      for (const accountId of accountIds) {
+        const change = adjustments.get(accountId) || 0;
+
+        if (change !== 0) {
+          await FinanceAccountRepository.updateBalance(
+            accountId, change, connection
+          );
+        }
+      }
+
+      return FinanceTransactionRepository.update(updated, connection);
+    }
+
+    // Reconcile account balances and roll back completed changes on failure
+    if (tx.type === 'DEBIT') {
+      const appliedChanges = [];
+
+      try {
+        if (['PAID', 'SETTLED'].includes(oldStatus) && oldAccountId) {
+          await FinanceProfileModel.updateAccountBalance(oldAccountId, oldAmount);
+          appliedChanges.push([oldAccountId, oldAmount]);
+        }
+
+        if (['PAID', 'SETTLED'].includes(newStatus) && newAccountId) {
+          await FinanceProfileModel.updateAccountBalance(newAccountId, -newAmount);
+          appliedChanges.push([newAccountId, -newAmount]);
+        }
+      } catch (error) {
+        for (const [accountId, change] of appliedChanges.reverse()) {
+          await FinanceProfileModel.updateAccountBalance(accountId, -change);
+        }
+        throw error;
+      }
+    }
+
     _transactionsStore.set(id, updated);
     db.saveResilienceStore();
     return updated;
@@ -407,20 +595,83 @@ class TransactionModel {
   /**
    * Delete Transaction / Expense with balance reversal
    */
-  static async delete(id, userId) {
-    const tx = _transactionsStore.get(id);
+  static async delete(id, userId, connection = null) {
+    const persistent = usePersistentTransactionStorage();
+
+    if (persistent && !connection) {
+      return db.withTransaction(conn =>
+        this.delete(id, userId, conn)
+      );
+    }
+
+    const tx = persistent
+      ? await FinanceTransactionRepository.findById(id, connection, true)
+      : _transactionsStore.get(id);
     if (!tx || (userId && String(tx.userId) !== String(userId))) {
       return false;
     }
 
-    if (tx.type === 'DEBIT' && (tx.status === 'PAID' || !tx.status) && tx.accountId) {
-      try {
-        await FinanceProfileModel.updateAccountBalance(tx.accountId, Number(tx.amount));
-      } catch (_) {}
-    } else if (tx.type === 'CREDIT' && (tx.status === 'PAID' || !tx.status) && tx.accountId) {
-      try {
-        await FinanceProfileModel.updateAccountBalance(tx.accountId, -Number(tx.amount));
-      } catch (_) {}
+    if (persistent) {
+      const settled = ['PAID', 'SETTLED'].includes(
+        tx.status || 'PAID'
+      );
+
+      if (settled && tx.accountId) {
+        const account = await FinanceAccountRepository.findById(
+          tx.accountId, tx.userId, connection, true
+        );
+
+        if (!account) {
+          throw new Error('Account not found, inactive, or unauthorized.');
+        }
+
+        if (account.mode !== tx.accountType) {
+          throw new Error('Account mode does not match transaction mode.');
+        }
+
+        const adjustment = tx.type === 'DEBIT'
+          ? Number(tx.amount)
+          : tx.type === 'CREDIT'
+            ? -Number(tx.amount)
+            : 0;
+
+        if (adjustment !== 0) {
+          await FinanceAccountRepository.updateBalance(
+            tx.accountId, adjustment, connection
+          );
+        }
+      }
+
+      const deleted = await FinanceTransactionRepository.delete(
+        id, tx.userId, connection
+      );
+
+      if (!deleted) {
+        throw new Error('Transaction deletion failed');
+      }
+
+      return true;
+    }
+
+    // Validate linked account before reversing its balance
+    if (tx.accountId && (['PAID', 'SETTLED'].includes(tx.status) || !tx.status)) {
+      const acc = await FinanceProfileModel.getAccountById(
+        tx.accountId, tx.userId
+      );
+
+      if (!acc) {
+        throw new Error('Account not found, inactive, or unauthorized.');
+      }
+
+      if (acc.mode !== tx.accountType) {
+        throw new Error('Account mode does not match transaction mode.');
+      }
+    }
+
+    if (tx.type === 'DEBIT' && (['PAID', 'SETTLED'].includes(tx.status) || !tx.status) && tx.accountId) {
+      await FinanceProfileModel.updateAccountBalance(tx.accountId, Number(tx.amount));
+    } else if (tx.type === 'CREDIT' && (['PAID', 'SETTLED'].includes(tx.status) || !tx.status) && tx.accountId) {
+      await FinanceProfileModel.updateAccountBalance(tx.accountId, -Number(tx.amount));
     }
 
     _transactionsStore.delete(id);
@@ -590,11 +841,10 @@ class TransactionModel {
     const cleanMode = (mode || 'BUSINESS').toUpperCase();
     const targetMonth = month || new Date().toISOString().slice(0, 7); // 'YYYY-MM'
 
-    const all = Array.from(_transactionsStore.values()).filter(t => {
-      const matchMode = cleanMode === 'CONSOLIDATED' || t.accountType === cleanMode;
-      const matchMonth = t.date.startsWith(targetMonth);
-      return matchMode && matchMonth;
-    });
+    const all = (await this.findAll({
+      userId,
+      accountType: cleanMode,
+    })).filter(t => t.date.startsWith(targetMonth));
 
     let totalCredit = 0;
     let totalDebit = 0;
@@ -678,9 +928,10 @@ class TransactionModel {
    */
   static async getExpenseChecking({ userId = 1, mode = 'BUSINESS' } = {}) {
     const cleanMode = (mode || 'BUSINESS').toUpperCase();
-    const debits = Array.from(_transactionsStore.values()).filter(t => {
-      const matchMode = cleanMode === 'CONSOLIDATED' || t.accountType === cleanMode;
-      return matchMode && t.type === 'DEBIT';
+    const debits = await this.findAll({
+      userId,
+      accountType: cleanMode,
+      type: 'DEBIT',
     });
 
     const totalExpense = debits.reduce((sum, t) => sum + t.amount, 0);

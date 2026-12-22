@@ -9,8 +9,6 @@ import '../../../../core/widgets/inputs/fintech_text_field.dart';
 import '../../data/auth_repository.dart';
 import '../../../profile/data/profile_repository.dart';
 import '../../../profile/presentation/widgets/profile_modals.dart';
-import '../../../../core/widgets/already_registered_dialog.dart';
-import 'otp_verification_screen.dart';
 import 'security_credential_setup_screen.dart';
 
 /// Registration: Collects Name, Email, Mobile, Password, Confirm Password.
@@ -38,6 +36,11 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
 
   bool _isEmailVerified = false;
   bool _isMobileVerified = false;
+
+  String? _emailVerificationProof;
+  String? _mobileVerificationProof;
+  String? _verifiedEmail;
+  String? _verifiedMobile;
   bool _isSendingEmailOtp = false;
   bool _isSendingMobileOtp = false;
 
@@ -57,6 +60,32 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   void initState() {
     super.initState();
     _passwordController.addListener(_onPasswordChanged);
+    _emailController.addListener(_onEmailChanged);
+    _mobileController.addListener(_onMobileChanged);
+  }
+
+  void _onEmailChanged() {
+    final currentEmail = _emailController.text.trim().toLowerCase();
+
+    if (_verifiedEmail != null && currentEmail != _verifiedEmail) {
+      setState(() {
+        _isEmailVerified = false;
+        _emailVerificationProof = null;
+        _verifiedEmail = null;
+      });
+    }
+  }
+
+  void _onMobileChanged() {
+    final currentMobile = _mobileController.text.trim();
+
+    if (_verifiedMobile != null && currentMobile != _verifiedMobile) {
+      setState(() {
+        _isMobileVerified = false;
+        _mobileVerificationProof = null;
+        _verifiedMobile = null;
+      });
+    }
   }
 
   void _onPasswordChanged() {
@@ -72,6 +101,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   @override
   void dispose() {
     _passwordController.removeListener(_onPasswordChanged);
+    _emailController.removeListener(_onEmailChanged);
+    _mobileController.removeListener(_onMobileChanged);
     _nameController.dispose();
     _businessNameController.dispose();
     _emailController.dispose();
@@ -172,93 +203,71 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   void _onContinue() async {
     if (!_validate() || _isLoading) return;
 
-    final name = _nameController.text.trim();
-    final businessName = _businessNameController.text.trim();
-    final email = _emailController.text.trim();
-    final mobile = _mobileController.text.trim();
-    final password = _passwordController.text;
+    if (!_isEmailVerified ||
+        !_isMobileVerified ||
+        _emailVerificationProof == null ||
+        _mobileVerificationProof == null) {
+      setState(() {
+        if (!_isEmailVerified || _emailVerificationProof == null) {
+          _emailError = 'Please verify your email address.';
+        }
+        if (!_isMobileVerified || _mobileVerificationProof == null) {
+          _mobileError = 'Please verify your mobile number.';
+        }
+      });
+      return;
+    }
 
     setState(() {
       _isLoading = true;
       _emailError = null;
+      _mobileError = null;
     });
 
     try {
-      if (_isEmailVerified) {
-        // Email is already verified inline! Directly create account and proceed to security setup
-        final user = await _authRepo.register(
-          name: name,
-          businessName: businessName,
-          email: email,
-          mobile: mobile,
-          password: password,
-        );
-        ProfileRepository().syncFromUser(user);
-        try {
-          await ProfileRepository().loadProfile(fetchFromApi: true);
-        } catch (_) {}
-
-        if (mounted) {
-          setState(() => _isLoading = false);
-          Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(
-              builder: (_) => SecurityCredentialSetupScreen(user: user),
-            ),
-            (route) => false,
-          );
-        }
-        return;
-      }
-
-      // 1. Check account availability before sending OTP (Duplicate Prevention)
-      await _authRepo.checkAccountAvailability(email: email, phone: mobile);
-
-      // 2. Dispatch OTP with purpose REGISTRATION
-      await _authRepo.sendOtp(
-        email,
-        phone: mobile,
-        purpose: 'REGISTRATION',
+      final user = await _authRepo.register(
+        name: _nameController.text.trim(),
+        businessName: _businessNameController.text.trim(),
+        email: _emailController.text.trim(),
+        mobile: _mobileController.text.trim(),
+        password: _passwordController.text,
+        consentGiven: _agreedToTerms,
+        emailVerificationProof: _emailVerificationProof,
+        mobileVerificationProof: _mobileVerificationProof,
       );
-      if (mounted) {
-        setState(() => _isLoading = false);
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => OtpVerificationScreen(
-              email: email,
-              phone: mobile,
-              isRegistration: true,
-              name: name,
-              registrationData: {
-                'name': name,
-                'businessName': businessName,
-                'email': email,
-                'mobile': mobile,
-                'password': password,
-                'termsAccepted': 'true',
-                'termsVersion': '1.0',
-                'termsAcceptedAt': DateTime.now().toIso8601String(),
-              },
-            ),
-          ),
-        );
-      }
-    } on AlreadyRegisteredException catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        AlreadyRegisteredDialog.show(
-          context,
-          email: email,
-          phone: mobile,
-          field: e.field,
-        );
-      }
+
+      ProfileRepository().syncFromUser(user);
+
+      try {
+        await ProfileRepository().loadProfile(fetchFromApi: true);
+      } catch (_) {}
+
+      if (!mounted) return;
+
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => SecurityCredentialSetupScreen(user: user),
+        ),
+        (route) => false,
+      );
     } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _emailError = e.toString()
+            .replaceAll('Exception: ', '')
+            .replaceAll('ApiException: ', '');
+
+        _isEmailVerified = false;
+        _isMobileVerified = false;
+        _emailVerificationProof = null;
+        _mobileVerificationProof = null;
+        _verifiedEmail = null;
+        _verifiedMobile = null;
+      });
+    } finally {
       if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _emailError = e.toString().replaceAll('Exception: ', '').replaceAll('ApiException: ', '');
-        });
+        setState(() => _isLoading = false);
       }
     }
   }
@@ -319,7 +328,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     try {
       await _authRepo.checkAccountAvailability(phone: mobile);
       await _authRepo.sendOtp(
-        _emailController.text.trim().isNotEmpty ? _emailController.text.trim() : null,
+        null,
         phone: mobile,
         purpose: 'REGISTRATION',
       );
@@ -415,19 +424,40 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                         }
                         setModalState(() => isVerifying = true);
                         try {
-                          await _authRepo.verifyOtp(
-                            isEmail ? identifier : (_emailController.text.trim().isNotEmpty ? _emailController.text.trim() : identifier),
-                            code,
-                            phone: isEmail ? null : identifier,
-                            purpose: 'REGISTRATION',
+                          final proof = await _authRepo.verifyRegistrationOtp(
+                            identifier: identifier,
+                            otp: code,
+                            isEmail: isEmail,
                           );
-                          if (!mounted) return;
+                          if (!mounted || !ctx.mounted) return;
+
+                          final currentIdentifier = isEmail
+                              ? _emailController.text.trim().toLowerCase()
+                              : _mobileController.text.trim();
+
+                          final requestedIdentifier = isEmail
+                              ? identifier.trim().toLowerCase()
+                              : identifier.trim();
+
+                          if (currentIdentifier != requestedIdentifier) {
+                            setModalState(() {
+                              isVerifying = false;
+                              modalError = 'Identifier changed. Please request a new OTP.';
+                            });
+                            return;
+                          }
+
                           Navigator.pop(ctx);
+
                           setState(() {
                             if (isEmail) {
                               _isEmailVerified = true;
+                              _emailVerificationProof = proof;
+                              _verifiedEmail = requestedIdentifier;
                             } else {
                               _isMobileVerified = true;
+                              _mobileVerificationProof = proof;
+                              _verifiedMobile = requestedIdentifier;
                             }
                           });
                           ScaffoldMessenger.of(this.context).showSnackBar(

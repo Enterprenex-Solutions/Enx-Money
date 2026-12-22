@@ -1,3 +1,4 @@
+import 'subscription_json.dart';
 // ENX Money — Subscription Model
 import 'plan_model.dart';
 
@@ -30,7 +31,11 @@ class SubscriptionModel {
     this.plan,
   });
 
-  bool get isActive => status == 'ACTIVE' || status == 'TRIALING';
+  bool get isActive {
+    if (status != 'ACTIVE' && status != 'TRIALING') return false;
+    if (isFree) return true;
+    return currentPeriodEnd?.isAfter(DateTime.now()) ?? false;
+  }
   bool get isTrialing => status == 'TRIALING';
   bool get isCancelled => status == 'CANCELLED' || status == 'EXPIRED';
   bool get isPastDue => status == 'PAST_DUE';
@@ -73,7 +78,7 @@ class SubscriptionModel {
       currentPeriodEnd: json['current_period_end'] != null ? DateTime.tryParse(json['current_period_end'].toString()) : null,
       trialEnd: json['trial_end'] != null ? DateTime.tryParse(json['trial_end'].toString()) : null,
       cancelAtPeriodEnd: json['cancel_at_period_end'] == true || json['cancel_at_period_end'] == 1,
-      autoRenew: json['auto_renew'] != false,
+      autoRenew: json['auto_renew'] == true || json['auto_renew'] == 1,
       plan: json['plan'] != null ? PlanModel.fromJson(json['plan'] as Map<String, dynamic>) : null,
     );
   }
@@ -167,16 +172,16 @@ class CheckoutData {
   factory CheckoutData.fromJson(Map<String, dynamic> json) {
     return CheckoutData(
       orderId: json['order_id'] as String? ?? json['id'] as String? ?? '',
-      amountInPaise: json['amount'] as int? ?? 0,
+      amountInPaise: subscriptionInteger(json['amount']) ?? 0,
       currency: json['currency'] as String? ?? 'INR',
       planName: json['plan_name'] as String? ?? '',
       billingCycle: json['billing_cycle'] as String? ?? 'MONTHLY',
-      originalAmount: (json['original_amount'] as num?)?.toDouble() ?? 0,
-      discountAmount: (json['discount_amount'] as num?)?.toDouble() ?? 0,
-      finalAmount: (json['final_amount'] as num?)?.toDouble() ?? 0,
-      baseAmount: (json['base_amount'] as num?)?.toDouble(),
-      gstAmount: (json['gst_amount'] as num?)?.toDouble(),
-      totalAmount: (json['total_amount'] as num?)?.toDouble(),
+      originalAmount: subscriptionDecimal(json['original_amount']) ?? 0,
+      discountAmount: subscriptionDecimal(json['discount_amount']) ?? 0,
+      finalAmount: subscriptionDecimal(json['final_amount']) ?? 0,
+      baseAmount: subscriptionDecimal(json['base_amount']),
+      gstAmount: subscriptionDecimal(json['gst_amount']),
+      totalAmount: subscriptionDecimal(json['total_amount']),
       razorpayKey: json['razorpay_key'] as String? ?? json['key_id'] as String? ?? '',
       simulated: json['_simulated'] == true,
       upiIntentUrl: json['upi_intent_url'] as String? ?? '',

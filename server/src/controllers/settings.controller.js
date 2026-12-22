@@ -4,7 +4,7 @@ const { successResponse } = require('../utils/response.util');
 class SettingsController {
   static async getSettings(req, res, next) {
     try {
-      const userId = req.user ? req.user.id : 'default_user';
+      const userId = req.user.id;
       const settings = await SettingsService.getSettings(userId);
       return successResponse(res, {
         statusCode: 200,
@@ -18,7 +18,7 @@ class SettingsController {
 
   static async updateProfile(req, res, next) {
     try {
-      const userId = req.user ? req.user.id : 'default_user';
+      const userId = req.user.id;
       const updated = await SettingsService.updateProfile(userId, req.body);
       return successResponse(res, {
         statusCode: 200,
@@ -32,7 +32,7 @@ class SettingsController {
 
   static async updateBusiness(req, res, next) {
     try {
-      const userId = req.user ? req.user.id : 'default_user';
+      const userId = req.user.id;
       const updated = await SettingsService.updateBusiness(userId, req.body);
       return successResponse(res, {
         statusCode: 200,
@@ -46,7 +46,7 @@ class SettingsController {
 
   static async updatePersonal(req, res, next) {
     try {
-      const userId = req.user ? req.user.id : 'default_user';
+      const userId = req.user.id;
       const updated = await SettingsService.updatePersonal(userId, req.body);
       return successResponse(res, {
         statusCode: 200,
@@ -60,7 +60,7 @@ class SettingsController {
 
   static async updateFinance(req, res, next) {
     try {
-      const userId = req.user ? req.user.id : 'default_user';
+      const userId = req.user.id;
       const updated = await SettingsService.updateFinance(userId, req.body);
       return successResponse(res, {
         statusCode: 200,
@@ -74,7 +74,7 @@ class SettingsController {
 
   static async updateTransactions(req, res, next) {
     try {
-      const userId = req.user ? req.user.id : 'default_user';
+      const userId = req.user.id;
       const updated = await SettingsService.updateTransactions(userId, req.body);
       return successResponse(res, {
         statusCode: 200,
@@ -88,7 +88,7 @@ class SettingsController {
 
   static async updateGst(req, res, next) {
     try {
-      const userId = req.user ? req.user.id : 'default_user';
+      const userId = req.user.id;
       const updated = await SettingsService.updateGst(userId, req.body);
       return successResponse(res, {
         statusCode: 200,
@@ -102,7 +102,7 @@ class SettingsController {
 
   static async updateNotifications(req, res, next) {
     try {
-      const userId = req.user ? req.user.id : 'default_user';
+      const userId = req.user.id;
       const updated = await SettingsService.updateNotifications(userId, req.body);
       return successResponse(res, {
         statusCode: 200,
@@ -116,7 +116,7 @@ class SettingsController {
 
   static async updateReports(req, res, next) {
     try {
-      const userId = req.user ? req.user.id : 'default_user';
+      const userId = req.user.id;
       const updated = await SettingsService.updateReports(userId, req.body);
       return successResponse(res, {
         statusCode: 200,
@@ -130,7 +130,7 @@ class SettingsController {
 
   static async updateSecurity(req, res, next) {
     try {
-      const userId = req.user ? req.user.id : 'default_user';
+      const userId = req.user.id;
       const updated = await SettingsService.updateSecurity(userId, req.body);
       return successResponse(res, {
         statusCode: 200,
@@ -144,7 +144,7 @@ class SettingsController {
 
   static async updateApplication(req, res, next) {
     try {
-      const userId = req.user ? req.user.id : 'default_user';
+      const userId = req.user.id;
       const updated = await SettingsService.updateApplication(userId, req.body);
       return successResponse(res, {
         statusCode: 200,
@@ -158,7 +158,7 @@ class SettingsController {
 
   static async resetSection(req, res, next) {
     try {
-      const userId = req.user ? req.user.id : 'default_user';
+      const userId = req.user.id;
       const { section } = req.body;
       const updated = await SettingsService.resetSection(userId, section);
       return successResponse(res, {
