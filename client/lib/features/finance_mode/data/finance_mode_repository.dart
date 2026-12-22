@@ -352,21 +352,7 @@ class FinanceModeRepository {
       }
     } catch (_) {}
 
-    return AccountModel(
-      id: 'acc_upi_${DateTime.now().millisecondsSinceEpoch}',
-      title: '$bankName $accountType',
-      bankName: bankName,
-      accountNumberLast4: accountNumberLast4,
-      ifsc: ifsc,
-      balance: balance,
-      financeType: financeType,
-      accountType: accountType,
-      vpa: vpa ?? '$accountNumberLast4@enxbank',
-      isUpiLinked: true,
-      hasUpiPin: hasUpiPin,
-      isDefault: isDefault,
-      accountHolderName: accountHolderName,
-    );
+    throw StateError('Bank account linking could not be verified.');
   }
 
   /// Set up or reset native UPI PIN
@@ -377,20 +363,7 @@ class FinanceModeRepository {
     required String expiryYear,
     required String upiPin,
   }) async {
-    try {
-      final res = await _apiClient.post(
-        '/finance/upi/setup-pin',
-        body: {
-          'accountId': accountId,
-          'cardLast6': cardLast6,
-          'expiryMonth': expiryMonth,
-          'expiryYear': expiryYear,
-          'upiPin': upiPin,
-        },
-      );
-      return res['success'] == true;
-    } catch (_) {}
-    return true;
+    return false;
   }
 
   // ==========================================
@@ -701,22 +674,7 @@ class FinanceModeRepository {
       }
     } catch (_) {}
 
-    return [
-      MandateModel(
-        id: 'man_01',
-        name: 'ENX Pro Monthly Subscription',
-        frequency: 'Monthly',
-        maxLimit: 1499.00,
-        startDate: DateTime.now().toIso8601String().split('T')[0],
-        endDate: '2028-12-31',
-        isUntilCancelled: true,
-        status: 'Active',
-        sourceAccountId: 'acc_b02',
-        sourceBankName: 'HDFC Bank',
-        vpa: 'enxmoney@bank',
-        createdAt: DateTime.now().toIso8601String(),
-      ),
-    ];
+    throw StateError('Mandate records could not be loaded.');
   }
 
   /// Create a new AutoPay mandate
@@ -732,41 +690,7 @@ class FinanceModeRepository {
     String? vpa,
     String? upiPin,
   }) async {
-    try {
-      final res = await _apiClient.post(
-        '/finance/mandates',
-        body: {
-          'name': name,
-          'frequency': frequency,
-          'maxLimit': maxLimit,
-          'startDate': startDate,
-          'endDate': endDate,
-          'isUntilCancelled': isUntilCancelled,
-          'sourceAccountId': sourceAccountId ?? '',
-          'sourceBankName': sourceBankName ?? 'Primary Bank',
-          'vpa': vpa ?? 'enxmoney@bank',
-          'upiPin': upiPin ?? '0000',
-        },
-      );
-      if (res['data'] != null && res['data'] is Map<String, dynamic>) {
-        return MandateModel.fromJson(res['data'] as Map<String, dynamic>);
-      }
-    } catch (_) {}
-
-    return MandateModel(
-      id: 'man_${DateTime.now().millisecondsSinceEpoch}',
-      name: name,
-      frequency: frequency,
-      maxLimit: maxLimit,
-      startDate: startDate,
-      endDate: endDate,
-      isUntilCancelled: isUntilCancelled,
-      status: 'Active',
-      sourceAccountId: sourceAccountId ?? '',
-      sourceBankName: sourceBankName ?? 'Primary Bank',
-      vpa: vpa ?? 'enxmoney@bank',
-      createdAt: DateTime.now().toIso8601String(),
-    );
+    return null;
   }
 
   /// Update mandate status ('Active' | 'Paused' | 'Revoked')
@@ -778,7 +702,7 @@ class FinanceModeRepository {
       );
       return res['success'] == true;
     } catch (_) {}
-    return true;
+    return false;
   }
 
   /// Revoke / Cancel AutoPay Mandate
@@ -787,7 +711,7 @@ class FinanceModeRepository {
       final res = await _apiClient.delete('/finance/mandates/$mandateId');
       return res['success'] == true;
     } catch (_) {}
-    return true;
+    return false;
   }
 
   // ==========================================

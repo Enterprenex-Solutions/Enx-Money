@@ -660,33 +660,10 @@ class FinanceProfileModel {
     return newAcc;
   }
 
-  static async setupUpiPin(userId = 1, accountId, { cardLast6, expiryMonth, expiryYear, upiPin }) {
-    const acc = _accountsStore.get(accountId);
-    if (!acc) throw new Error('Account not found');
-    if (userId && String(acc.userId) !== String(userId)) throw new Error('Unauthorized');
-
-    if (!cardLast6 || cardLast6.length !== 6) {
-      throw new Error('Please enter the last 6 digits of your debit card');
-    }
-    if (!expiryMonth || !expiryYear) {
-      throw new Error('Please enter a valid card expiry date');
-    }
-    if (!upiPin || (upiPin.length !== 4 && upiPin.length !== 6)) {
-      throw new Error('UPI PIN must be 4 or 6 digits');
-    }
-
-    acc.hasUpiPin = true;
-    acc.upiPinHash = crypto.createHash('sha256').update(String(upiPin)).digest('hex');
-    acc.updatedAt = new Date().toISOString();
-    _accountsStore.set(accountId, acc);
-
-    return {
-      success: true,
-      accountId: acc.id,
-      bankName: acc.bankName,
-      hasUpiPin: true,
-      message: 'UPI PIN configured successfully',
-    };
+  static async setupUpiPin() {
+    throw new Error(
+      'UPI PIN setup is restricted to authorized payment providers'
+    );
   }
 
   // ==========================================

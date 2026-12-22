@@ -147,26 +147,19 @@ class ApiClient {
   /// Sanitized request logging (Never log OTPs, passwords, secrets)
   void _logRequest(String method, Uri url, [Map<String, dynamic>? body]) {
     if (!kDebugMode) return;
-    final sanitizedBody = body != null ? _sanitizePayload(body) : null;
-    debugPrint('[HTTP Request] $method ${url.scheme}://${url.host}${url.path} '
-        '${sanitizedBody != null ? "Body: $sanitizedBody" : ""} '
-        '(Auth: ${_authToken != null ? "Token Attached" : "None"})');
+    debugPrint('[HTTP Request] $method ${url.path} '
+        '${body != null ? "(Request body omitted)" : ""}');
   }
 
-  /// Sanitized response logging
-  void _logResponse(String method, Uri url, http.Response response, int durationMs) {
+  void _logResponse(
+    String method,
+    Uri url,
+    http.Response response,
+    int durationMs,
+  ) {
     if (!kDebugMode) return;
-    final contentType = response.headers['content-type'] ?? 'unknown';
-    String bodyPreview = response.body;
-    if (bodyPreview.length > 250) {
-      bodyPreview = '${bodyPreview.substring(0, 250)}... [truncated]';
-    }
-    bodyPreview = bodyPreview.replaceAllMapped(
-      RegExp(r'"(token|password|otp|jwt|secret|accessToken|refreshToken)":\s*"[^"]*"', caseSensitive: false),
-      (match) => '"${match[1]}":"[REDACTED]"',
-    );
-    debugPrint('[HTTP Response] $method ${url.path} (Base: ${url.scheme}://${url.host}:${url.port}) '
-        '-> Status: ${response.statusCode}, Content-Type: $contentType, Time: ${durationMs}ms, Body: $bodyPreview');
+    debugPrint('[HTTP Response] $method ${url.path} '
+        'Status: ${response.statusCode}, Time: ${durationMs}ms');
   }
 
   void _logNetworkException(String method, Uri url, dynamic error) {
@@ -174,25 +167,7 @@ class ApiClient {
     debugPrint('[HTTP Network Exception] $method ${url.host}${url.path} -> $error');
   }
 
-  Map<String, dynamic> _sanitizePayload(Map<String, dynamic> data) {
-    final copy = Map<String, dynamic>.from(data);
-    const sensitiveKeys = {
-      'password',
-      'otp',
-      'token',
-      'secret',
-      'accessToken',
-      'refreshToken',
-      'jwt',
-      'code'
-    };
-    for (final key in copy.keys) {
-      if (sensitiveKeys.any((s) => key.toLowerCase().contains(s))) {
-        copy[key] = '[REDACTED]';
-      }
-    }
-    return copy;
-  }
+
 
   List<String> _getCandidateUrls() {
     final list = <String>[];
