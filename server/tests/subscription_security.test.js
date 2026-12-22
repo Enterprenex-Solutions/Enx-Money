@@ -1,3 +1,13 @@
+// Isolated simulator configuration for subscription security tests.
+if (process.env.NODE_ENV !== 'test') {
+  throw new Error('Subscription security tests require test mode');
+}
+
+process.env.RAZORPAY_PROVIDER = 'simulator';
+process.env.RAZORPAY_KEY_ID = 'rzp_test_sim_local';
+process.env.RAZORPAY_KEY_SECRET = 'local_qa_dummy_secret';
+process.env.RAZORPAY_WEBHOOK_SECRET = 'local_qa_webhook_secret';
+
 /** Isolated subscription security regression tests. */
 
 const express = require('express');
