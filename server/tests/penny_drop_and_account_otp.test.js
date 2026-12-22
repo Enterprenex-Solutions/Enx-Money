@@ -1,3 +1,18 @@
+const QATokenService = require('../src/services/token.service');
+const originalVerify = QATokenService.verifyAccessToken.bind(QATokenService);
+
+beforeEach(() => {
+  jest.spyOn(QATokenService, 'verifyAccessToken')
+    .mockImplementation(async token => {
+      if (token === 'qa-penny-drop-token') {
+        return { sub: 'qa-penny-drop-user', role: 'user' };
+      }
+      return originalVerify(token);
+    });
+});
+
+afterEach(() => jest.restoreAllMocks());
+
 const request = require('supertest');
 const app = require('../src/app');
 const TokenService = require('../src/services/token.service');
@@ -9,6 +24,7 @@ describe('Penny-Drop & Account Linking OTP Integration Suite', () => {
     it('Validates account and returns verified status with Account Holder Name', async () => {
       const res = await request(app)
         .post('/api/finance/bank-account/verify')
+        .set('Authorization', 'Bearer qa-penny-drop-token')
         .send({
           accountNumber: '50200012345678',
           ifsc: 'HDFC0001234',
@@ -30,6 +46,7 @@ describe('Penny-Drop & Account Linking OTP Integration Suite', () => {
     it('Rejects invalid account number with fewer than 9 digits', async () => {
       const res = await request(app)
         .post('/api/finance/bank-account/verify')
+        .set('Authorization', 'Bearer qa-penny-drop-token')
         .send({
           accountNumber: '12345',
           ifsc: 'HDFC0001234',
@@ -44,6 +61,7 @@ describe('Penny-Drop & Account Linking OTP Integration Suite', () => {
     it('Rejects invalid IFSC code format', async () => {
       const res = await request(app)
         .post('/api/finance/bank-account/verify')
+        .set('Authorization', 'Bearer qa-penny-drop-token')
         .send({
           accountNumber: '50200012345678',
           ifsc: 'INVALID_IFSC',
@@ -60,6 +78,7 @@ describe('Penny-Drop & Account Linking OTP Integration Suite', () => {
     it('Dispatches 6-digit linking OTP challenge to mobile', async () => {
       const res = await request(app)
         .post('/api/finance/bank-account/send-otp')
+        .set('Authorization', 'Bearer qa-penny-drop-token')
         .send({
           accountNumber: '50200012345678',
           ifsc: 'HDFC0001234',
@@ -79,6 +98,7 @@ describe('Penny-Drop & Account Linking OTP Integration Suite', () => {
     it('Rejects invalid OTP code during account linking', async () => {
       const res = await request(app)
         .post('/api/finance/bank-account/verify-and-link')
+        .set('Authorization', 'Bearer qa-penny-drop-token')
         .send({
           challengeId,
           otp: '000000',
@@ -98,6 +118,7 @@ describe('Penny-Drop & Account Linking OTP Integration Suite', () => {
     it('Successfully links account upon valid OTP verification', async () => {
       const res = await request(app)
         .post('/api/finance/bank-account/verify-and-link')
+        .set('Authorization', 'Bearer qa-penny-drop-token')
         .send({
           challengeId,
           otp: '123456',
@@ -122,7 +143,8 @@ describe('Penny-Drop & Account Linking OTP Integration Suite', () => {
 
   describe('Real-Time IFSC Lookup & Branch Details', () => {
     it('Returns bank name, branch, city, and status for valid 11-digit IFSC code', async () => {
-      const res = await request(app).get('/api/finance/bank-account/ifsc/HDFC0001234');
+      const res = await request(app).get('/api/finance/bank-account/ifsc/HDFC0001234')
+        .set('Authorization', 'Bearer qa-penny-drop-token');
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
@@ -134,7 +156,8 @@ describe('Penny-Drop & Account Linking OTP Integration Suite', () => {
     });
 
     it('Rejects invalid IFSC format', async () => {
-      const res = await request(app).get('/api/finance/bank-account/ifsc/INVALID123');
+      const res = await request(app).get('/api/finance/bank-account/ifsc/INVALID123')
+        .set('Authorization', 'Bearer qa-penny-drop-token');
 
       expect(res.status).toBe(400);
       expect(res.body.success).toBe(false);
