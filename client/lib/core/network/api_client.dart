@@ -259,6 +259,12 @@ class ApiClient {
       String sanitizedEndpoint = endpoint;
       if (base.endsWith('/api') && sanitizedEndpoint.startsWith('/api/')) {
         sanitizedEndpoint = sanitizedEndpoint.substring(4);
+      } else if (base.endsWith('/api/v1')) {
+        if (sanitizedEndpoint.startsWith('/api/v1/')) {
+          sanitizedEndpoint = sanitizedEndpoint.substring(7);
+        } else if (sanitizedEndpoint.startsWith('/v1/')) {
+          sanitizedEndpoint = sanitizedEndpoint.substring(3);
+        }
       }
       final url = Uri.parse('$base$sanitizedEndpoint');
 

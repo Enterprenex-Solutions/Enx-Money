@@ -48,6 +48,7 @@ class ApiConfig {
     // 1. If explicit API_BASE_URL is provided via --dart-define, prioritize it
     if (_envBaseUrl.isNotEmpty) {
       list.add(_normalizeUrl(_envBaseUrl));
+      return list;
     }
 
     if (kIsWeb) {

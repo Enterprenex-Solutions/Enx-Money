@@ -34,25 +34,25 @@ class _AddMoneyScreenState extends State<AddMoneyScreen> {
       return;
     }
 
+    if (_targetAsset != 'INR') {
+      NotificationService.showError('Only INR deposits are supported right now.');
+      return;
+    }
+
     setState(() => _isLoading = true);
     try {
-      final paid = await PaymentGatewayService.startCheckout(
-        context: context, amountPaise: (amount * 100).round(), purpose: 'WALLET_TOPUP',
+      final paymentId = await PaymentGatewayService.startCheckout(
+        context: context,
+        amountPaise: (amount * 100).round(),
+        purpose: 'WALLET_TOPUP',
         description: 'Add money to wallet',
       );
-      if (!paid) return;
-      if (!mounted) return;
+      if (paymentId == null) return;
 
-      final res = await _walletRepo.addMoney(
-        method: _selectedMethod,
-        amount: amount,
-        assetType: _targetAsset,
-        sourceDetails: {
-          'sourceName': _getMethodName(_selectedMethod),
-        },
-      );
+      // The server credited the wallet during verification.
+      await _walletRepo.getWallet();
       if (!mounted) return;
-      _showDepositSuccessModal(res);
+      _showDepositSuccessModal({'receipt': {'utr': paymentId}});
     } catch (e) {
       NotificationService.showError(e.toString().replaceAll('Exception: ', ''));
     } finally {
@@ -126,7 +126,7 @@ class _AddMoneyScreenState extends State<AddMoneyScreen> {
                     const Divider(height: 16),
                     _buildRow('Deposit Method', _getMethodName(_selectedMethod), textCol),
                     const Divider(height: 16),
-                    _buildRow('UTR Reference', receipt['utr']?.toString() ?? 'ENX982109482', textCol),
+                    _buildRow('Payment ID', receipt['utr']?.toString() ?? '-', textCol),
                     const Divider(height: 16),
                     _buildRow('Status', 'INSTANTLY SETTLED', const Color(0xFF10B981), isBold: true),
                   ],

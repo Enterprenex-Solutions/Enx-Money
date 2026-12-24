@@ -569,13 +569,11 @@ class FinanceController {
   }
 
   static async addMoney(req, res) {
-    try {
-      const userId = req.user ? req.user.id : 1;
-      const result = MultiAssetWalletModel.addMoney(userId, req.body);
-      return res.status(200).json({ success: true, message: 'Funds credited to wallet successfully', data: result });
-    } catch (error) {
-      return res.status(400).json({ success: false, message: error.message });
-    }
+    // wallets are credited only after a verified payment.
+    return res.status(403).json({
+      success: false,
+      message: 'Use the payment checkout to add money.',
+    });
   }
 
   static async convertAssets(req, res) {

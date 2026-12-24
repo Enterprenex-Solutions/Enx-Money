@@ -54,68 +54,68 @@ class WalletRepository extends ChangeNotifier {
     return _wallet!;
   }
 
-  Future<Map<String, dynamic>> addMoney({
-    required String method,
-    required double amount,
-    String assetType = 'INR',
-    Map<String, dynamic>? sourceDetails,
-  }) async {
-    try {
-      final res = await _apiClient.post('/finance/wallet/add-money', body: {
-        'method': method,
-        'amount': amount,
-        'assetType': assetType,
-        'sourceDetails': sourceDetails ?? {},
-      });
-      // Refresh wallet state
-      await getWallet();
-      return (res['data'] as Map<String, dynamic>?) ?? {};
-    } catch (e) {
-      // Local fallback
-      if (_wallet != null) {
-        if (assetType == 'CBDC') {
-          _wallet = MultiAssetWalletModel(
-            userId: _wallet!.userId,
-            fiatInr: _wallet!.fiatInr,
-            fiatUsd: _wallet!.fiatUsd,
-            cbdcBalance: _wallet!.cbdcBalance + amount,
-            cbdcWalletId: _wallet!.cbdcWalletId,
-            goldGrams: _wallet!.goldGrams,
-            goldRatePerGram: _wallet!.goldRatePerGram,
-            goldTotalValue: _wallet!.goldTotalValue,
-            stablecoinsUsdc: _wallet!.stablecoinsUsdc,
-            totalConsolidatedInr: _wallet!.totalConsolidatedInr + amount,
-            vaults: _wallet!.vaults,
-          );
-        } else {
-          _wallet = MultiAssetWalletModel(
-            userId: _wallet!.userId,
-            fiatInr: _wallet!.fiatInr + amount,
-            fiatUsd: _wallet!.fiatUsd,
-            cbdcBalance: _wallet!.cbdcBalance,
-            cbdcWalletId: _wallet!.cbdcWalletId,
-            goldGrams: _wallet!.goldGrams,
-            goldRatePerGram: _wallet!.goldRatePerGram,
-            goldTotalValue: _wallet!.goldTotalValue,
-            stablecoinsUsdc: _wallet!.stablecoinsUsdc,
-            totalConsolidatedInr: _wallet!.totalConsolidatedInr + amount,
-            vaults: _wallet!.vaults,
-          );
-        }
-        notifyListeners();
-      }
-      return {
-        'success': true,
-        'method': method,
-        'amount': amount,
-        'receipt': {
-          'utr': 'ENX${DateTime.now().millisecondsSinceEpoch}',
-          'source': sourceDetails?['sourceName'] ?? method,
-          'fee': 0.00,
-        },
-      };
-    }
-  }
+  // Future<Map<String, dynamic>> addMoney({
+  //   required String method,
+  //   required double amount,
+  //   String assetType = 'INR',
+  //   Map<String, dynamic>? sourceDetails,
+  // }) async {
+  //   try {
+  //     final res = await _apiClient.post('/finance/wallet/add-money', body: {
+  //       'method': method,
+  //       'amount': amount,
+  //       'assetType': assetType,
+  //       'sourceDetails': sourceDetails ?? {},
+  //     });
+  //     // Refresh wallet state
+  //     await getWallet();
+  //     return (res['data'] as Map<String, dynamic>?) ?? {};
+  //   } catch (e) {
+  //     // Local fallback
+  //     if (_wallet != null) {
+  //       if (assetType == 'CBDC') {
+  //         _wallet = MultiAssetWalletModel(
+  //           userId: _wallet!.userId,
+  //           fiatInr: _wallet!.fiatInr,
+  //           fiatUsd: _wallet!.fiatUsd,
+  //           cbdcBalance: _wallet!.cbdcBalance + amount,
+  //           cbdcWalletId: _wallet!.cbdcWalletId,
+  //           goldGrams: _wallet!.goldGrams,
+  //           goldRatePerGram: _wallet!.goldRatePerGram,
+  //           goldTotalValue: _wallet!.goldTotalValue,
+  //           stablecoinsUsdc: _wallet!.stablecoinsUsdc,
+  //           totalConsolidatedInr: _wallet!.totalConsolidatedInr + amount,
+  //           vaults: _wallet!.vaults,
+  //         );
+  //       } else {
+  //         _wallet = MultiAssetWalletModel(
+  //           userId: _wallet!.userId,
+  //           fiatInr: _wallet!.fiatInr + amount,
+  //           fiatUsd: _wallet!.fiatUsd,
+  //           cbdcBalance: _wallet!.cbdcBalance,
+  //           cbdcWalletId: _wallet!.cbdcWalletId,
+  //           goldGrams: _wallet!.goldGrams,
+  //           goldRatePerGram: _wallet!.goldRatePerGram,
+  //           goldTotalValue: _wallet!.goldTotalValue,
+  //           stablecoinsUsdc: _wallet!.stablecoinsUsdc,
+  //           totalConsolidatedInr: _wallet!.totalConsolidatedInr + amount,
+  //           vaults: _wallet!.vaults,
+  //         );
+  //       }
+  //       notifyListeners();
+  //     }
+  //     return {
+  //       'success': true,
+  //       'method': method,
+  //       'amount': amount,
+  //       'receipt': {
+  //         'utr': 'ENX${DateTime.now().millisecondsSinceEpoch}',
+  //         'source': sourceDetails?['sourceName'] ?? method,
+  //         'fee': 0.00,
+  //       },
+  //     };
+  //   }
+  // }
 
   Future<Map<String, dynamic>> convertAssets({
     required String fromAsset,

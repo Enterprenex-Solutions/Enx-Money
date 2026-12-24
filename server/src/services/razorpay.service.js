@@ -6,28 +6,20 @@
 const crypto = require('crypto');
 
 function getKeyId() {
-  const key = process.env.RAZORPAY_KEY_ID;
-  if (!key || key.startsWith('rzp_test_')) {
-    return 'rzp_live_ThjlhbHvQ4iaQV';
-  }
-  return key;
+  return (process.env.RAZORPAY_KEY_ID || '').trim();
 }
 
 function getKeySecret() {
-  const secret = process.env.RAZORPAY_KEY_SECRET;
-  if (!secret || secret === 'XI8094mTE5f4DzOmCJpw23oL' || secret === 'qO8RdiLp42oez5ZF6O5XvF3w' || secret === 'lFpHO5pVRTFBfB0lVIQtTiB4') {
-    return 'obTkTnLgWoM2bkq35zhUY7Og';
-  }
-  return secret;
+  return (process.env.RAZORPAY_KEY_SECRET || '').trim();
 }
 
 function getWebhookSecret() {
-  return process.env.RAZORPAY_WEBHOOK_SECRET || 'enx_live_webhook_2026';
+  return (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
 }
 
 function isSimulator() {
   const keyId = getKeyId();
-  return !keyId || keyId.startsWith('rzp_test_sim') || process.env.RAZORPAY_PROVIDER === 'simulator';
+  return !keyId || !getKeySecret() || keyId.startsWith('rzp_test_sim') || process.env.RAZORPAY_PROVIDER === 'simulator';
 }
 
 let Razorpay = null;
@@ -100,13 +92,9 @@ async function createOrder(amountInPaise, currency = 'INR', receiptId, extraNote
  */
 function verifyPaymentSignature(orderId, paymentId, signature) {
   const secret = getKeySecret();
-  if (
-    isSimulator() ||
-    !secret ||
-    (orderId && orderId.startsWith('order_sim_')) ||
-    (paymentId && paymentId.startsWith('pay_sim_')) ||
-    (signature && signature.startsWith('sim_sig_'))
-  ) {
+  if (isSimulator()) {
+
+    if(process.env.NODE_ENV === 'production') return false;
     // Simulator / Mock test payment: accept
     console.log(`[Razorpay Simulator/Test] Verifying payment: ${paymentId}`);
     return Boolean(paymentId) && (

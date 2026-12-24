@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const razorpayService = require('../services/razorpay.service');
 const paymentIntent = require('../models/paymentIntent.model');
+const PaymentFulfillmentService = require('../services/paymentFulfillment.service');
 
 /**
  * STEP 1: BACKEND - Create Order
@@ -66,7 +67,7 @@ exports.createOrder = async (req, res) => {
         order_id: simOrder.id,
         amount: simOrder.amount,
         currency: simOrder.currency,
-        key_id: keyId || 'rzp_live_ThjlhbHvQ4iaQV',
+        key_id: null, // as it works in a simulation there is no real checkout to open
         upi_intent_url: upiIntentUrl,
         upi_qr_data: upiIntentUrl,
         upi_vpa: vpa,
@@ -109,10 +110,10 @@ exports.createOrder = async (req, res) => {
       
       // Handle auth failure
       if (statusCode === 401 || (rzpErr.error && rzpErr.error.code === 'AUTHENTICATION_FAILED')) {
-        return res.status(401).json({
+        return res.status(502).json({
           success: false,
+          message: 'Payment gateway is not configured correctly.',
           error: 'Razorpay authentication failed. Verify RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.',
-          details: rzpErr.error ? rzpErr.error.description : rzpErr.message,
         });
       }
 
@@ -123,6 +124,9 @@ exports.createOrder = async (req, res) => {
       });
     }
   } catch (err) {
+    if (err.statusCode && err.statusCode < 500) {
+      return res.status(err.statusCode).json({ success: false, message: err.message, error: err.message });
+    }
     console.error('[Razorpay createOrder] unexpected error:', err);
     return res.status(500).json({
       success: false,
@@ -204,7 +208,8 @@ exports.verifyPayment = async (req, res) => {
       });
     }
 
-    const result = paymentIntent.markPaid(intent.id, payment_id);
+    const result = PaymentFulfillmentService.complete(intent, payment_id);
+
     return res.status(200).json({
       success: true,
       message: 'Payment verified successfully',

@@ -459,6 +459,7 @@
           headers: {
             'Content-Type': 'application/json',
             'Accept': 'application/json',
+            'Authorization': `Bearer ${localStorage.getItem('enx_token') || ''}`,
           },
           body: JSON.stringify({
             amount: amountInPaise,
@@ -512,6 +513,7 @@
                 headers: {
                   'Content-Type': 'application/json',
                   'Accept': 'application/json',
+                  'Authorization': `Bearer ${localStorage.getItem('enx_token') || ''}`,
                 },
                 body: JSON.stringify({
                   order_id: response.razorpay_order_id,
