@@ -208,6 +208,15 @@ exports.verifyPayment = async (req, res) => {
       });
     }
 
+    // Credit only captured payments    
+    const payment = await razorpayService.fetchPayment(payment_id);
+    if (payment.status !== 'captured') {
+      return res.status(409).json({
+        success: false,
+        message: 'Payment not confirmed yet.'
+      });
+    }
+
     const result = PaymentFulfillmentService.complete(intent, payment_id);
 
     return res.status(200).json({
