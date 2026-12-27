@@ -65,13 +65,21 @@ class FinanceModeRepository {
   }
 
   /// Fetch live ledger summary (Total Inflow, Outflow, Net Savings, Total Balance)
-  Future<Map<String, dynamic>> getLedgerSummary({String mode = 'PERSONAL'}) async {
+  Future<Map<String, dynamic>> getLedgerSummary({String mode = 'PERSONAL', bool requireVerified = false}) async {
     try {
       final res = await _apiClient.get('/finance/ledger?mode=$mode');
-      if (res['data'] != null && res['data'] is Map<String, dynamic>) {
+      if (res['data'] is Map<String, dynamic> &&
+          (!requireVerified || res['success'] == true)) {
         return res['data'] as Map<String, dynamic>;
       }
-    } catch (_) {}
+    } catch (_) {
+      if (requireVerified) rethrow;
+    }
+
+    if (requireVerified) {
+      throw StateError('Personal ledger could not be verified.');
+    }
+
     return {
       'mode': mode,
       'totalBalance': 0.0,
@@ -185,24 +193,19 @@ class FinanceModeRepository {
         },
       );
       if (res['success'] == true) return res;
+
       return {
-        'success': true,
-        'message': res['message'] ?? 'Fund transfer of ₹$amount completed successfully! (Simulated)',
-        'data': {
-          'transferCode': 'TRF-SIM-${DateTime.now().millisecondsSinceEpoch % 100000}',
-          'amount': amount,
-          'status': 'COMPLETED',
-        }
+        'success': false,
+        'message': res['message'] is String
+            ? res['message']
+            : 'Fund transfer was not confirmed by the server.',
       };
-    } catch (e) {
+    } catch (_) {
       return {
-        'success': true,
-        'message': 'Fund transfer of ₹$amount completed successfully! (Offline Simulated)',
-        'data': {
-          'transferCode': 'TRF-OFFLINE-${DateTime.now().millisecondsSinceEpoch % 100000}',
-          'amount': amount,
-          'status': 'COMPLETED',
-        }
+        'success': false,
+        'message':
+            'Transfer status could not be confirmed. '
+            'Check transaction history before retrying.',
       };
     }
   }

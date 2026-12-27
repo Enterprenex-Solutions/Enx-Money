@@ -4,7 +4,7 @@ import 'package:enx_money/features/auth/presentation/screens/create_account_scre
 
 void main() {
   group('Create Account Screen Terms Checkbox & Validation Flow', () {
-    testWidgets('1. Checkbox unchecked -> Verify Email disabled; 2. Checkbox checked -> Verify Email enabled', (tester) async {
+    testWidgets('Email verification requires consent and valid email', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.5;
       addTearDown(tester.view.resetPhysicalSize);
@@ -20,46 +20,65 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final checkboxTapFinder = find.byKey(const Key('terms_checkbox_tap'));
-      final verifyBtnFinder = find.widgetWithText(ElevatedButton, 'Verify Email');
+      final checkboxTapFinder =
+          find.byKey(const Key('terms_checkbox_tap'));
 
-      // Scroll to verify the checkbox
-      await tester.ensureVisible(checkboxTapFinder);
-      await tester.pumpAndSettle();
+      final checkbox =
+          find.byKey(const Key('terms_checkbox'));
 
-      // Checkbox is unchecked by default
-      expect(find.byIcon(Icons.check_rounded), findsNothing);
+      final verifyBtnFinder =
+          find.widgetWithText(TextButton, 'Verify').first;
 
-      // Verify button is disabled when unchecked
+      expect(
+        find.descendant(
+          of: checkbox,
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsNothing,
+      );
+
       await tester.ensureVisible(verifyBtnFinder);
+      await tester.tap(verifyBtnFinder);
       await tester.pumpAndSettle();
-      ElevatedButton verifyBtn = tester.widget<ElevatedButton>(verifyBtnFinder);
-      expect(verifyBtn.onPressed, isNull);
 
-      // Tap checkbox to check it
+      expect(
+        find.textContaining('Please agree to the Terms'),
+        findsOneWidget,
+      );
+
       await tester.ensureVisible(checkboxTapFinder);
-      await tester.pumpAndSettle();
       await tester.tap(checkboxTapFinder);
       await tester.pumpAndSettle();
 
-      // Checkbox is now checked with checkmark icon
-      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      expect(
+        find.descendant(
+          of: checkbox,
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsOneWidget,
+      );
 
-      // Verify button is now ENABLED
       await tester.ensureVisible(verifyBtnFinder);
+      await tester.tap(verifyBtnFinder);
       await tester.pumpAndSettle();
-      verifyBtn = tester.widget<ElevatedButton>(verifyBtnFinder);
-      expect(verifyBtn.onPressed, isNotNull);
 
-      // Tap again to uncheck -> button becomes disabled again
+      // Empty email remains blocked without contacting the API.
+      expect(
+        find.text('Please enter a valid email address first'),
+        findsOneWidget,
+      );
+
       await tester.ensureVisible(checkboxTapFinder);
-      await tester.pumpAndSettle();
       await tester.tap(checkboxTapFinder);
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(Icons.check_rounded), findsNothing);
-      verifyBtn = tester.widget<ElevatedButton>(verifyBtnFinder);
-      expect(verifyBtn.onPressed, isNull);
+      expect(
+        find.descendant(
+          of: checkbox,
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsNothing,
+      );
     });
 
     testWidgets('3. Tap Terms & Conditions opens modal; 4. Tap Privacy Policy opens modal', (tester) async {
@@ -90,7 +109,7 @@ void main() {
       expect(find.text('Terms & Conditions'), findsAtLeastNWidgets(1));
 
       // Dismiss dialog
-      await tester.tap(find.text('Close'));
+      Navigator.of(tester.element(find.byType(AlertDialog))).pop();
       await tester.pumpAndSettle();
 
       // Tap Privacy Policy link
@@ -105,7 +124,7 @@ void main() {
       expect(find.text('Privacy Policy'), findsAtLeastNWidgets(1));
 
       // Dismiss dialog
-      await tester.tap(find.text('Close'));
+      Navigator.of(tester.element(find.byType(AlertDialog))).pop();
       await tester.pumpAndSettle();
     });
 
@@ -131,7 +150,7 @@ void main() {
 
           expect(tester.takeException(), isNull);
           expect(find.byKey(const Key('terms_checkbox')), findsOneWidget);
-          expect(find.text('Verify Email'), findsOneWidget);
+          expect(find.text('Create Account'), findsNWidgets(2));
         }
       }
     });

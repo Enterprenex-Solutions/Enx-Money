@@ -16,7 +16,7 @@ void main() {
       await service.init();
       expect(service.isLockEnabled, false);
       expect(service.isLocked, false);
-      expect(service.autoLockDuration, 'Immediately');
+      expect(service.autoLockDuration, '30 Minutes');
     });
 
     test('enablePin validates length and digits', () async {

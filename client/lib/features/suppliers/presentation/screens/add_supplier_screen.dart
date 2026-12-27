@@ -502,12 +502,13 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<String>(
+                      isExpanded: true,
                       value: _selectedCountry,
                       dropdownColor: cardBg,
                       style: inputTextStyle,
                       decoration: decoration(label: 'COUNTRY'),
                       items: IndianLocations.countries.map((c) {
-                        return DropdownMenuItem(value: c, child: Text(c, style: inputTextStyle));
+                        return DropdownMenuItem(value: c, child: Text(c, style: inputTextStyle, overflow: TextOverflow.ellipsis));
                       }).toList(),
                       onChanged: (val) {
                         if (val != null) setState(() => _selectedCountry = val);
@@ -517,6 +518,7 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: DropdownButtonFormField<String>(
+                      isExpanded: true,
                       value: _selectedState,
                       dropdownColor: cardBg,
                       style: inputTextStyle,
@@ -546,6 +548,7 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<String>(
+                      isExpanded: true,
                       value: availableDistricts.contains(_selectedDistrict) ? _selectedDistrict : (availableDistricts.isNotEmpty ? availableDistricts.first : null),
                       dropdownColor: cardBg,
                       style: inputTextStyle,

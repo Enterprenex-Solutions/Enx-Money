@@ -249,9 +249,15 @@ class ApiClient {
         ? _uuid.v4()
         : null;
 
-    final int maxAttemptsPerBase = (method == 'GET') ? 3 : 2;
+    // Do not automatically retry an unconfirmed financial transfer.
+    final isFundTransfer =
+        method == 'POST' && endpoint == '/finance/transfers';
 
-    for (final base in candidateBases) {
+    final int maxAttemptsPerBase =
+        isFundTransfer ? 1 : (method == 'GET' ? 3 : 2);
+
+    for (final base in
+        (isFundTransfer ? candidateBases.take(1) : candidateBases)) {
       String sanitizedEndpoint = endpoint;
       if (base.endsWith('/api/v1') &&
           sanitizedEndpoint.startsWith('/api/v1/')) {

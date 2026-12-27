@@ -258,8 +258,31 @@ class FundTransferScreenState extends State<FundTransferScreen> {
 
       if (mounted) {
         setState(() => _isTransferring = false);
-        final refId = result['transferId'] ?? result['referenceId'] ?? 'TRF-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-        NotificationService.showSuccess('₹${amt.toStringAsFixed(0)} transferred successfully! Ref: $refId');
+        if (result['success'] != true) {
+          NotificationService.showError(
+            result['message'] is String
+                ? result['message'] as String
+                : 'Transfer could not be confirmed.',
+          );
+          return;
+        }
+
+        final data = result['data'];
+        final refId = result['transferId'] ??
+            result['referenceId'] ??
+            (data is Map
+                ? data['transferId'] ??
+                    data['referenceId'] ??
+                    data['transferCode']
+                : null);
+
+        final message =
+            'Transfer of ₹${amt.toStringAsFixed(2)} recorded successfully.';
+
+        NotificationService.showSuccess(
+          refId == null ? message : '$message Ref: $refId',
+        );
+
         Navigator.pop(context, true);
       }
     } catch (e) {

@@ -1,155 +1,184 @@
-const path = require('path');
-require('dotenv').config({ path: path.join(__dirname, '../.env') });
-const { AiService, AiServiceError } = require('../src/services/ai.service');
+const https = require('https');
+const { EventEmitter } = require('events');
 
-describe('Meta AI & Live Chat Service Integration Tests', () => {
-  const testUserId = 'test_ai_user_' + Date.now();
+const originalEnv = { ...process.env };
 
-  afterAll(() => {
-    AiService.clearHistory(testUserId);
+// Prevent service initialization from loading real API credentials.
+process.env.GROQ_API_KEY = 'qa_dummy_groq_key';
+
+const {
+  AiService,
+  AiServiceError,
+} = require('../src/services/ai.service');
+
+function mockResponse(statusCode, body) {
+  return jest.spyOn(https, 'request').mockImplementation(
+    (options, callback) => {
+      const req = new EventEmitter();
+
+      req.write = jest.fn();
+      req.destroy = jest.fn();
+
+      req.end = jest.fn(() => {
+        const res = new EventEmitter();
+        res.statusCode = statusCode;
+
+        callback(res);
+        res.emit('data', JSON.stringify(body));
+        res.emit('end');
+      });
+
+      return req;
+    }
+  );
+}
+
+describe('AI service offline regression tests', () => {
+  const userId = 'qa_ai_regression';
+
+  beforeEach(() => {
+    process.env = {
+      ...originalEnv,
+      GROQ_API_KEY: 'qa_dummy_groq_key',
+      GROQ_MODEL: 'qa-model',
+      META_AI_API_URL:
+        'https://qa.invalid/openai/v1/chat/completions',
+    };
+
+    delete process.env.META_AI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+
+    AiService.clearHistory(userId);
   });
 
-  test('Positive: AiService.chat sends "Hello" and receives real AI response from Meta AI (Groq)', async () => {
-    if (!process.env.GROQ_API_KEY) return;
-    const res = await AiService.chat({
-      userId: testUserId,
+  afterEach(() => {
+    jest.restoreAllMocks();
+    AiService.clearHistory(userId);
+    process.env = { ...originalEnv };
+  });
+
+  test('Groq response is parsed successfully', async () => {
+    const request = mockResponse(200, {
+      choices: [{
+        message: {
+          content: 'Hello, how can I help you?',
+        },
+      }],
+    });
+
+    const result = await AiService.chat({
+      userId,
       message: 'Hello',
-      language: 'en',
       provider: 'meta',
     });
 
-    expect(res).toBeDefined();
-    expect(res.reply).toBeDefined();
-    expect(typeof res.reply).toBe('string');
-    expect(res.reply.length).toBeGreaterThan(5);
-    expect(res.source).toBe('META_AI_GROQ');
-    expect(res.provider).toBe('Meta AI (Llama 3.3)');
-    expect(res.model).toBeDefined();
-  }, 15000);
+    expect(result.reply).toBe(
+      'Hello, how can I help you?'
+    );
+    expect(result.source).toBe('META_AI_GROQ');
+    expect(request).toHaveBeenCalledTimes(1);
+  });
 
-  test('Positive: AiService.chat sends second business question with history', async () => {
-    if (!process.env.GROQ_API_KEY) return;
-    const res = await AiService.chat({
-      userId: testUserId,
-      message: 'Explain GST invoice rule in 1 concise sentence',
-      language: 'en',
+  test('Gemini response is parsed successfully', async () => {
+    process.env.GEMINI_API_KEY = 'qa_dummy_gemini_key';
+
+    mockResponse(200, {
+      candidates: [{
+        content: {
+          parts: [{ text: 'Hello from Gemini' }],
+        },
+      }],
+    });
+
+    const result = await AiService.chat({
+      userId,
+      message: 'Hello',
+      provider: 'gemini',
+    });
+
+    expect(result.reply).toBe('Hello from Gemini');
+    expect(result.source).toBe('GOOGLE_GEMINI');
+  });
+
+  test('Second question includes conversation history', async () => {
+    mockResponse(200, {
+      choices: [{
+        message: { content: 'Test follow-up response' },
+      }],
+    });
+
+    const result = await AiService.chat({
+      userId,
+      message: 'Second question',
       provider: 'meta',
       history: [{ role: 'user', content: 'Hello' }],
     });
 
-    expect(res).toBeDefined();
-    expect(res.reply).toBeDefined();
-    expect(typeof res.reply).toBe('string');
-    expect(res.reply.length).toBeGreaterThan(10);
-    expect(res.source).toBe('META_AI_GROQ');
-  }, 15000);
-
-  test('Positive: AiService.chat works with secondary upstream Google Gemini', async () => {
-    if (!process.env.GROQ_API_KEY) return;
-    const res = await AiService.chat({
-      userId: testUserId,
-      message: 'Hello',
-      language: 'en',
-      provider: 'gemini',
-    });
-
-    expect(res).toBeDefined();
-    expect(res.reply).toBeDefined();
-    expect(typeof res.reply).toBe('string');
-    expect(res.source).toBe('GOOGLE_GEMINI');
-    expect(res.provider).toContain('Google Gemini');
-  }, 15000);
-
-  test('Positive: Session chat history stores user and assistant turns', () => {
-    AiService._saveHistory(testUserId, 'Hello', 'Hi, how can I help with your finances?');
-    const history = AiService.getHistory(testUserId);
-    expect(Array.isArray(history)).toBe(true);
-    expect(history.length).toBeGreaterThanOrEqual(1);
-    expect(history[0]).toHaveProperty('role');
-    expect(history[0]).toHaveProperty('content');
+    expect(result.reply).toBe('Test follow-up response');
+    expect(https.request.mock.results[0].value.write)
+      .toHaveBeenCalledWith(
+        expect.stringContaining('Hello')
+      );
   });
 
-  test('Positive: AiService.clearHistory deletes session history cleanly', () => {
-    const cleared = AiService.clearHistory(testUserId);
-    expect(cleared).toBe(true);
-    expect(AiService.getHistory(testUserId)).toEqual([]);
+  test('History can be stored and cleared', () => {
+    AiService._saveHistory(userId, 'Hello', 'Hi');
+
+    expect(AiService.getHistory(userId)).not.toHaveLength(0);
+
+    AiService.clearHistory(userId);
+
+    expect(AiService.getHistory(userId)).toEqual([]);
   });
 
-  test('Negative: Empty prompt throws INVALID_REQUEST_BODY (400)', async () => {
+  test('Empty prompt is rejected', async () => {
     await expect(AiService.chat({
-      userId: testUserId,
+      userId,
       message: '   ',
       provider: 'meta',
-    })).rejects.toThrow(AiServiceError);
-
-    try {
-      await AiService.chat({ userId: testUserId, message: '', provider: 'meta' });
-    } catch (err) {
-      expect(err.code).toBe('INVALID_REQUEST_BODY');
-      expect(err.statusCode).toBe(400);
-    }
+    })).rejects.toBeInstanceOf(AiServiceError);
   });
 
-  test('Negative: Missing API key throws MISSING_API_KEY (500)', async () => {
-    const originalGroq = process.env.GROQ_API_KEY;
-    const originalMeta = process.env.META_AI_API_KEY;
+  test('Missing API key is rejected', async () => {
     delete process.env.GROQ_API_KEY;
-    delete process.env.META_AI_API_KEY;
 
-    try {
-      await AiService.chat({
-        userId: testUserId,
-        message: 'Hello',
-        provider: 'meta',
-      });
-      throw new Error('Should not succeed without key');
-    } catch (err) {
-      expect(err.code).toBe('MISSING_API_KEY');
-      expect(err.statusCode).toBe(500);
-      expect(err.userMessage).toBe('AI service is currently not configured on this server.');
-    } finally {
-      process.env.GROQ_API_KEY = originalGroq;
-      process.env.META_AI_API_KEY = originalMeta;
-    }
+    await expect(AiService.chat({
+      userId,
+      message: 'Hello',
+      provider: 'meta',
+    })).rejects.toMatchObject({
+      code: 'MISSING_API_KEY',
+      statusCode: 500,
+    });
   });
 
-  test('Negative: Invalid API key throws UNAUTHORIZED (502)', async () => {
-    if (!process.env.GROQ_API_KEY) return;
-    const originalGroq = process.env.GROQ_API_KEY;
-    process.env.GROQ_API_KEY = 'gsk_invalid_fake_key_1234567890abcdef';
+  test.each([
+    [401, 'UNAUTHORIZED', 502],
+    [403, 'UNAUTHORIZED', 502],
+    [404, 'WRONG_MODEL', 502],
+    [429, 'RATE_LIMIT_EXCEEDED', 429],
+    [503, 'UPSTREAM_UNAVAILABLE', 503],
+  ])('HTTP %i maps to %s', async (
+    status, code, statusCode
+  ) => {
+    mockResponse(status, { error: 'QA upstream error' });
 
-    try {
-      await AiService.chat({
-        userId: testUserId,
-        message: 'Hello',
-        provider: 'meta',
-      });
-      throw new Error('Should not succeed with fake key');
-    } catch (err) {
-      expect(err.code).toBe('UNAUTHORIZED');
-      expect(err.statusCode).toBe(502);
-      expect(err.userMessage).toBe('AI service authentication error. Please try again later.');
-    } finally {
-      process.env.GROQ_API_KEY = originalGroq;
-    }
-  }, 10000);
+    await expect(AiService._callGroqMetaAi({
+      message: 'Hello',
+    })).rejects.toMatchObject({
+      code,
+      statusCode,
+    });
+  });
 
-  test('Negative: Invalid/Wrong model throws WRONG_MODEL (502)', async () => {
-    if (!process.env.GROQ_API_KEY) return;
-    const originalModel = process.env.GROQ_MODEL;
-    process.env.GROQ_MODEL = 'nonexistent-model-xyz-999';
+  test('Empty upstream response is rejected', async () => {
+    mockResponse(200, { choices: [] });
 
-    try {
-      await AiService.chat({
-        userId: testUserId,
-        message: 'Hello',
-        provider: 'meta',
-      });
-      throw new Error('Should not succeed with nonexistent model');
-    } catch (err) {
-      expect(['WRONG_MODEL', 'UNAUTHORIZED', 'AUTH_ERROR']).toContain(err.code || 'UNAUTHORIZED');
-    } finally {
-      process.env.GROQ_MODEL = originalModel;
-    }
-  }, 10000);
+    await expect(AiService._callGroqMetaAi({
+      message: 'Hello',
+    })).rejects.toMatchObject({
+      code: 'INVALID_AI_RESPONSE',
+      statusCode: 502,
+    });
+  });
 });
