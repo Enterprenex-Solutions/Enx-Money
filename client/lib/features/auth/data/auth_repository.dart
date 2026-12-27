@@ -561,6 +561,26 @@ class AuthRepository {
     return data;
   }
 
+  // Send code to registered email for login approval
+  Future<String> sendDeviceApprovalCode(String requestId, String identifier) async {
+    final response = await _apiClient.post(ApiConfig.sendOtp, body: {
+      'identifier': identifier,
+      'purpose': 'DEVICE_APPROVAL',
+      'approvalRequestId': requestId,
+    });
+    return response['message'] as String? ?? 'A code is on its way.';
+  }
+
+  // Approve login with code 
+  Future<void> verifyDeviceApprovalCode(String requestId, String identifier, String otp) async {
+    await _apiClient.post(ApiConfig.verifyOtp, body: {
+      'identifier': identifier,
+      'purpose': 'DEVICE_APPROVAL',
+      'approvalRequestId': requestId,
+      'otp': otp,
+    });
+  }
+
   /// Get pending device approvals for the current user
   Future<List<Map<String, dynamic>>> getPendingDeviceApprovals() async {
     final response = await _apiClient.get(ApiConfig.pendingDeviceApprovals);

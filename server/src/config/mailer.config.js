@@ -9,6 +9,7 @@
  * Delivers real verification codes to valid user inboxes worldwide with zero whitelists.
  */
 const https = require('https');
+const dns = require('dns');
 const nodemailer = require('nodemailer');
 const config = require('./env.config');
 
@@ -20,21 +21,22 @@ function maskEmail(email) {
 }
 
 // ─── 1. Krishna Sharma Primary Gmail Service Transporter ─────────────────────
-let _gmailTransporter = null;
-
-function getGmailTransporter() {
-  if (_gmailTransporter) return _gmailTransporter;
-  _gmailTransporter = nodemailer.createTransport({
-    service: 'gmail',
+async function getGmailTransporter() {
+  const host = 'smtp.gmail.com';
+  const { address } = await dns.promises.lookup(host, { family: 4 });
+  return nodemailer.createTransport({
+    host: address,
+    port: 465,
+    secure: true,
     auth: {
       user: config.SMTP.USER,
       pass: config.SMTP.PASS,
     },
+    tls: { servername: host },
     connectionTimeout: 4000,
     greetingTimeout: 3000,
     socketTimeout: 5000,
   });
-  return _gmailTransporter;
 }
 
 // ─── 2. Direct SMTP Host/Port Fallback ───────────────────────────────────────
@@ -133,7 +135,7 @@ async function dispatchWithFailover(mailOptions) {
   // Strategy 2: Krishna Sharma Primary Gmail Service (Nodemailer service: 'gmail')
   if (config.SMTP.USER && config.SMTP.PASS) {
     try {
-      const gmailTransporter = getGmailTransporter();
+      const gmailTransporter = await getGmailTransporter();
       const info = await gmailTransporter.sendMail(mailOptions);
       console.log(`[Mailer] Successfully dispatched email to ${masked} via Gmail service (${info.messageId})`);
       return { messageId: info.messageId, provider: 'GMAIL_SERVICE', response: info.response };

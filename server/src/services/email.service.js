@@ -281,7 +281,7 @@ class EmailService {
           <div class="content">
             <div class="alert-badge">⚠️ NEW DEVICE DETECTED</div>
             <h2 class="title">Action Required: Login Approval</h2>
-            <p class="desc">A new device is attempting to log into your ENX Money account. If this was you, approve the request directly in your primary mobile app.</p>
+            <p class="desc">A new device is attempting to log into your ENX Money account. If this was you, approve it in the app on a device you already use, or choose <strong>Email me a code</strong> on the new device's login screen. Never share that code with anyone.</p>
             
             <div class="device-card">
               <div class="device-row"><span class="device-label">Device Name:</span> <span class="device-value">${deviceName || 'Unknown Device'}</span></div>

@@ -112,6 +112,13 @@ class AuthController {
   static async verifyOtp(req, res, next) {
     try {
       const { email, phone, otp, purpose, deviceId, deviceName, platform, devicePlatform, name, businessName, password } = req.body;
+      if (purpose === 'DEVICE_APPROVAL') {
+        const approval = await AuthService.verifyDeviceApprovalOtp({
+          approvalRequestId: req.body.approvalRequestId, otp
+        });
+        return successResponse(res, { statusCode: 200, message: approval.message, data: approval });
+      }
+
       const ipAddress = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || req.ip;
       const result = await AuthService.verifyOtp({
         email,
@@ -161,8 +168,8 @@ class AuthController {
    */
   static async sendOtp(req, res, next) {
     try {
-      const { email, phone, purpose } = req.body;
-      const result = await AuthService.sendOtp({ email, phone, purpose });
+      const {email, phone, purpose, approvalRequestId} = req.body;
+      const result = purpose === 'DEVICE_APPROVAL' ? await AuthService.sendDeviceApprovalOtp(approvalRequestId) : await AuthService.sendOtp({email, phone, purpose});
       return successResponse(res, {
         statusCode: 200,
         message: result.message,
