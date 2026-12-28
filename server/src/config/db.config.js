@@ -737,6 +737,29 @@ async function createTables() {
   await pool.query(invoicesTable);
   await pool.query(invoiceItemsTable);
   await pool.query(khataEntriesTable);
+
+  // Preserve structured customer and ledger metadata in existing schemas.
+  for (const [table, column, definition] of [
+    ['customers', 'mandal', 'VARCHAR(100) DEFAULT NULL'],
+    ['customers', 'tags', 'JSON DEFAULT NULL'],
+    ['khata_entries', 'entry_date', 'DATE DEFAULT NULL'],
+  ]) {
+    const [columns] = await pool.query(
+      `SHOW COLUMNS FROM ${table} LIKE ?`,
+      [column]
+    );
+
+    if (columns.length === 0) {
+      try {
+        await pool.query(
+          `ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`
+        );
+      } catch (error) {
+        if (error.code !== 'ER_DUP_FIELDNAME') throw error;
+      }
+    }
+  }
+
   await pool.query(paymentsTable);
 
   // ── Subscription & Billing Tables ──────────────────────────────────────────

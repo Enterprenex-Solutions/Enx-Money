@@ -64,7 +64,9 @@ class DashboardController {
 
       // Khata entries are canonical for linked credit sales
       // and customer collections.
-      for (const entry of db.inMemoryStore.khataEntries.values()) {
+      const customerLedger = await CustomerModel.getLedgerForUser(userId);
+
+      for (const entry of customerLedger) {
         if (String(entry.userId) !== String(userId)) continue;
 
         ledgerIds.add(String(entry.id));

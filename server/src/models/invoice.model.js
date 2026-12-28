@@ -154,9 +154,9 @@ class InvoiceModel {
     };
   }
 
-  static validateLinkedPayment({
+  static async validateLinkedPayment({
     userId, customerId, invoiceNumber, amount,
-  }) {
+  }, connection = null) {
     const matches = Array.from(_invoicesStore.values()).filter(inv =>
       String(inv.userId) === String(userId) &&
       String(inv.customerId) === String(customerId) &&
@@ -167,7 +167,7 @@ class InvoiceModel {
       throw new Error('Invoice not found or reference is ambiguous');
     }
 
-    const invoice = this.withLatestPaymentStatus(matches[0]);
+    const invoice = await this.withLatestPaymentStatus(matches[0], connection);
 
     if (
       Math.round(Number(amount) * 100) >
@@ -179,7 +179,7 @@ class InvoiceModel {
     return invoice;
   }
 
-  static withLatestPaymentStatus(invoice) {
+  static async withLatestPaymentStatus(invoice, connection = null) {
     const grand = Math.max(
       0, Math.round(Number(invoice.grandTotal || 0) * 100)
     );
@@ -187,7 +187,15 @@ class InvoiceModel {
     let linkedPayments = 0;
 
     if (invoice.customerId && invoice.invoiceNumber) {
-      for (const entry of db.inMemoryStore.khataEntries.values()) {
+      const CustomerRepository = require('../repositories/customer.repository');
+
+      const entries = db.isConnected()
+        ? await CustomerRepository.getLedger(
+            invoice.userId, invoice.customerId, connection
+          )
+        : db.inMemoryStore.khataEntries.values();
+
+      for (const entry of entries) {
         if (
           String(entry.userId) === String(invoice.userId) &&
           String(entry.customerId) === String(invoice.customerId) &&
@@ -236,9 +244,9 @@ class InvoiceModel {
         (inv.customerGstin && inv.customerGstin.toLowerCase().includes(q))
       );
     }
-    list = list.map(
+    list = await Promise.all(list.map(
       invoice => this.withLatestPaymentStatus(invoice)
-    );
+    ));
 
     if (status && status !== 'ALL') {
       list = list.filter(inv => inv.paymentStatus === status);
