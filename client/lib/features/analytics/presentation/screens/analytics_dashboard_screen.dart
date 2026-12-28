@@ -82,9 +82,13 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
           children: [
             const Icon(Icons.analytics_rounded, color: Color(0xFF00E676), size: 22),
             const SizedBox(width: 8),
-            Text(
-              'Data Analysis & Analytics',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: textColor),
+            Expanded(
+              child: Text(
+                'Data Analysis & Analytics',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: textColor),
+              ),
             ),
           ],
         ),
@@ -446,7 +450,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.cardContainer(context),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.border),
       ),
@@ -534,7 +538,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                               Container(
                                 height: 4,
                                 width: 20,
-                                color: Colors.white12,
+                                color: AppColors.inputBorder(context),
                               ),
                           ],
                         ),
@@ -564,7 +568,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.cardContainer(context),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.border),
       ),
@@ -611,7 +615,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                         children: [
                           Text(
                             name,
-                            style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                            style: TextStyle(color: AppColors.primaryText(context), fontSize: 13, fontWeight: FontWeight.w600),
                           ),
                           Text(
                             '${_currencyFormat.format(amount)} (${percentage.toStringAsFixed(1)}%)',
@@ -622,7 +626,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                       const SizedBox(height: 6),
                       LinearProgressIndicator(
                         value: (percentage / 100).clamp(0.0, 1.0),
-                        backgroundColor: AppColors.surfaceElevated,
+                        backgroundColor: AppColors.inputBorder(context),
                         color: _selectedCategoryType == 'expense' ? const Color(0xFFFF5252) : const Color(0xFF00E676),
                         minHeight: 6,
                         borderRadius: BorderRadius.circular(4),

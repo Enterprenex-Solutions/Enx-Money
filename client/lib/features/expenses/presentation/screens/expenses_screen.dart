@@ -116,10 +116,10 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
   void _showExpenseDetails(ExpenseItem item) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? AppColors.surfaceElevated : Colors.white;
-    final textPrimary = isDark ? AppColors.textPrimary : AppColors.brandText;
-    final textSecondary = isDark ? AppColors.textSecondary : AppColors.brandTextSecondary;
-    final borderColor = isDark ? AppColors.border : AppColors.brandBorder;
+    final cardBg = AppColors.cardContainer(context);
+    final textPrimary = AppColors.primaryText(context);
+    final textSecondary = AppColors.secondaryText(context);
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.brandBorder;
 
     showModalBottomSheet(
       context: context,
@@ -298,16 +298,16 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          backgroundColor: AppColors.surfaceElevated,
-          title: const Text('Delete Expense?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          backgroundColor: AppColors.cardContainer(ctx),
+          title: Text('Delete Expense?', style: TextStyle(color: AppColors.primaryText(ctx), fontWeight: FontWeight.bold)),
           content: Text(
             'Deleting this expense of ${CurrencyFormatter.format(item.amount)} will refund the debited amount back to your business account.\n\nAre you sure?',
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+            style: TextStyle(color: AppColors.secondaryText(ctx), fontSize: 14),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel', style: TextStyle(color: Colors.white70)),
+              child: Text('Cancel', style: TextStyle(color: AppColors.secondaryText(ctx))),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
@@ -344,16 +344,16 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark ? AppColors.background : AppColors.brandBackground;
-    final cardBg = isDark ? AppColors.surfaceElevated : Colors.white;
-    final textPrimary = isDark ? AppColors.textPrimary : AppColors.brandText;
-    final textSecondary = isDark ? AppColors.textSecondary : AppColors.brandTextSecondary;
-    final borderColor = isDark ? AppColors.border : AppColors.brandBorder;
+    final bgColor = AppColors.surfaceBackground(context);
+    final cardBg = AppColors.cardContainer(context);
+    final textPrimary = AppColors.primaryText(context);
+    final textSecondary = AppColors.secondaryText(context);
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.brandBorder;
 
     return Scaffold(
       backgroundColor: bgColor,
       appBar: AppBar(
-        backgroundColor: isDark ? AppColors.surface : Colors.white,
+        backgroundColor: AppColors.cardContainer(context),
         elevation: 0,
         leading: widget.onOpenDrawer != null
             ? IconButton(

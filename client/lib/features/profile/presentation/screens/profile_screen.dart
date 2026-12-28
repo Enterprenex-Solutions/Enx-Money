@@ -43,7 +43,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          backgroundColor: AppColors.surfaceElevated,
+          backgroundColor: AppColors.cardContainer(context),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
           title: Text(
             'Log out from ENX Money?',
@@ -51,7 +51,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           content: Text(
             'You will need your registered credentials or security verification code to log back in.',
-            style: AppTypography.bodyMedium.copyWith(color: AppColors.textSecondary),
+            style: AppTypography.bodyMedium.copyWith(color: AppColors.secondaryText(context)),
           ),
           actions: [
             TextButton(
@@ -83,7 +83,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: isDark ? AppColors.background : AppColors.brandBackground,
+      backgroundColor: AppColors.surfaceBackground(context),
       appBar: FintechAppBar(
         title: context.tr('account_business'),
         subtitle: context.tr('nav_profile').toUpperCase(),
@@ -99,7 +99,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           return RefreshIndicator(
             onRefresh: () => _repo.loadProfile(fetchFromApi: true),
             color: AppColors.primaryGreen,
-            backgroundColor: AppColors.surfaceElevated,
+            backgroundColor: AppColors.cardContainer(context),
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
@@ -144,8 +144,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             right: 0,
                             child: Container(
                               padding: const EdgeInsets.all(3),
-                              decoration: const BoxDecoration(
-                                color: AppColors.surfaceElevated,
+                              decoration: BoxDecoration(
+                                color: AppColors.cardContainer(context),
                                 shape: BoxShape.circle,
                               ),
                               child: const Icon(
@@ -173,14 +173,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             Text(
                               profile.email,
                               style: AppTypography.bodySmall.copyWith(
-                                color: isDark ? AppColors.textSecondary : AppColors.brandTextSecondary,
+                                color: AppColors.secondaryText(context),
                               ),
                             ),
                             const SizedBox(height: 2),
                             Text(
                               profile.mobileNumber,
                               style: AppTypography.bodySmall.copyWith(
-                                color: isDark ? AppColors.textTertiary : AppColors.brandTextMuted,
+                                color: AppColors.placeholder(context),
                                 fontSize: 11,
                               ),
                             ),
@@ -799,7 +799,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Text(
                       subtitle,
                       style: AppTypography.bodySmall.copyWith(
-                        color: isDark ? AppColors.textSecondary : AppColors.brandTextSecondary,
+                        color: AppColors.secondaryText(context),
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -810,9 +810,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.surfaceElevated : AppColors.brandBackground,
+                  color: isDark ? AppColors.darkSurface : AppColors.brandBackground,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: isDark ? AppColors.border : AppColors.brandBorder),
+                  border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.brandBorder),
                 ),
                 child: Text(
                   badge,
@@ -894,7 +894,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final effectiveTextColor = textColor ?? (isDark ? AppColors.pureWhite : AppColors.brandNavy);
-    final effectiveSubtitleColor = isDark ? AppColors.textSecondary : AppColors.brandTextSecondary;
+    final effectiveSubtitleColor = AppColors.secondaryText(context);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -922,12 +922,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   decoration: BoxDecoration(
                     color: trailingBadge == 'ENABLED'
                         ? AppColors.primaryGreen.withValues(alpha: 0.15)
-                        : (isDark ? AppColors.surfaceElevated : AppColors.brandBackground),
+                        : (isDark ? AppColors.darkSurface : AppColors.brandBackground),
                     borderRadius: BorderRadius.circular(4),
                     border: Border.all(
                       color: trailingBadge == 'ENABLED'
                           ? AppColors.primaryGreen.withValues(alpha: 0.4)
-                          : (isDark ? AppColors.border : AppColors.brandBorder),
+                          : (isDark ? AppColors.darkBorder : AppColors.brandBorder),
                     ),
                   ),
                   child: Text(

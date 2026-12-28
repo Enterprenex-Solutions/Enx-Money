@@ -27,8 +27,8 @@ class FintechCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final defaultBg = isDark ? AppColors.surfaceCard : Colors.white;
-    final defaultBorder = isDark ? AppColors.border : AppColors.brandBorder;
+    final defaultBg = AppColors.cardContainer(context);
+    final defaultBorder = isDark ? AppColors.darkBorder : AppColors.brandBorder;
 
     Widget cardContent = Container(
       width: width,

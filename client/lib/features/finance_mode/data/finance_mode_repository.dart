@@ -212,19 +212,14 @@ class FinanceModeRepository {
 
   /// Fetch Consolidated Net Worth from live backend
   Future<Map<String, dynamic>> getConsolidatedNetWorth() async {
-    try {
-      final res = await _apiClient.get('/finance/consolidated');
-      if (res['data'] != null && res['data'] is Map<String, dynamic>) {
-        return res['data'] as Map<String, dynamic>;
-      }
-    } catch (_) {}
+    final res = await _apiClient.get('/finance/consolidated');
 
-    return {
-      'totalNetWorth': 0.00,
-      'businessAssets': 0.00,
-      'personalAssets': 0.00,
-      'currency': 'INR',
-    };
+    if (res['success'] == true &&
+        res['data'] is Map<String, dynamic>) {
+      return res['data'] as Map<String, dynamic>;
+    }
+
+    throw StateError('Consolidated financial data unavailable.');
   }
 
   /// Alias for consolidated dashboard

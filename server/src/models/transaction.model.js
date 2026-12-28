@@ -1030,8 +1030,8 @@ class TransactionModel {
    * Consolidated Net Worth Calculation
    */
   static async getConsolidatedNetWorth(userId) {
-    const businessAccounts = await FinanceProfileModel.getAccounts('BUSINESS');
-    const personalAccounts = await FinanceProfileModel.getAccounts('PERSONAL');
+    const businessAccounts = await FinanceProfileModel.getAccounts(userId, 'BUSINESS');
+    const personalAccounts = await FinanceProfileModel.getAccounts(userId, 'PERSONAL');
 
     const businessLiquid = businessAccounts.reduce((sum, a) => sum + (Number(a.balance) || 0), 0);
     const personalLiquid = personalAccounts.reduce((sum, a) => sum + (Number(a.balance) || 0), 0);

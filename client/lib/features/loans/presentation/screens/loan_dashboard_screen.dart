@@ -96,7 +96,7 @@ class _LoanDashboardScreenState extends State<LoanDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColors.surfaceBackground(context),
       appBar: FintechAppBar(
         title: 'Loan Portfolio',
         subtitle: 'LIABILITIES & EMI HUB',
@@ -150,7 +150,7 @@ class _LoanDashboardScreenState extends State<LoanDashboardScreen> {
           ? const Center(child: CircularProgressIndicator(color: AppColors.primaryGreen))
           : RefreshIndicator(
               color: AppColors.primaryGreen,
-              backgroundColor: AppColors.surfaceElevated,
+              backgroundColor: AppColors.cardContainer(context),
               onRefresh: _loadDashboardData,
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -187,7 +187,7 @@ class _LoanDashboardScreenState extends State<LoanDashboardScreen> {
                           'YOUR LOANS (${_filteredLoans.length})',
                           style: AppTypography.labelSmall.copyWith(
                             letterSpacing: 1.2,
-                            color: AppColors.textTertiary,
+                            color: AppColors.placeholder(context),
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -264,7 +264,7 @@ class _LoanDashboardScreenState extends State<LoanDashboardScreen> {
                 const SizedBox(height: 2),
                 Text(
                   'Immediate payment of ${CurrencyFormatter.format(_summary.overdueEmisAmount)} required to avoid penalty.',
-                  style: AppTypography.bodySmall.copyWith(fontSize: 11),
+                  style: AppTypography.bodySmall.copyWith(fontSize: 11, color: AppColors.secondaryText(context)),
                 ),
               ],
             ),
@@ -278,17 +278,19 @@ class _LoanDashboardScreenState extends State<LoanDashboardScreen> {
     return FintechCard(
       hasGlow: true,
       padding: const EdgeInsets.all(22),
-      backgroundColor: AppColors.surfaceCard,
+      backgroundColor: AppColors.cardContainer(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
                 'TOTAL OUTSTANDING DEBT',
                 style: AppTypography.labelSmall.copyWith(
-                  color: AppColors.textTertiary,
+                  color: AppColors.placeholder(context),
                   letterSpacing: 1.2,
                   fontWeight: FontWeight.w700,
                 ),
@@ -304,7 +306,7 @@ class _LoanDashboardScreenState extends State<LoanDashboardScreen> {
             CurrencyFormatter.format(_summary.totalOutstanding),
             style: AppTypography.currencyLarge.copyWith(
               fontSize: 34,
-              color: AppColors.pureWhite,
+              color: AppColors.primaryText(context),
             ),
           ),
           const SizedBox(height: 16),
@@ -316,11 +318,11 @@ class _LoanDashboardScreenState extends State<LoanDashboardScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Next EMI Due', style: AppTypography.bodySmall.copyWith(fontSize: 11, color: AppColors.textTertiary)),
+                    Text('Next EMI Due', style: AppTypography.bodySmall.copyWith(fontSize: 11, color: AppColors.placeholder(context))),
                     const SizedBox(height: 4),
                     Text(
                       CurrencyFormatter.format(_summary.nextEmiAmount),
-                      style: AppTypography.titleMedium.copyWith(color: AppColors.pureWhite, fontWeight: FontWeight.w700),
+                      style: AppTypography.titleMedium.copyWith(color: AppColors.primaryText(context), fontWeight: FontWeight.w700),
                     ),
                   ],
                 ),
@@ -331,7 +333,7 @@ class _LoanDashboardScreenState extends State<LoanDashboardScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Due Date', style: AppTypography.bodySmall.copyWith(fontSize: 11, color: AppColors.textTertiary)),
+                    Text('Due Date', style: AppTypography.bodySmall.copyWith(fontSize: 11, color: AppColors.placeholder(context))),
                     const SizedBox(height: 4),
                     Text(
                       '${_summary.nextEmiDueDate} (${_summary.nextEmiDaysRemaining}d)',
@@ -359,17 +361,17 @@ class _LoanDashboardScreenState extends State<LoanDashboardScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('TOTAL LOANS', style: AppTypography.bodySmall.copyWith(fontSize: 10, color: AppColors.textTertiary)),
+                    Text('TOTAL LOANS', style: AppTypography.bodySmall.copyWith(fontSize: 10, color: AppColors.placeholder(context))),
                     const Icon(Icons.account_balance_outlined, color: AppColors.primaryGreen, size: 16),
                   ],
                 ),
                 const SizedBox(height: 8),
                 Text(
                   '${_summary.totalLoans}',
-                  style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w800),
+                  style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w800, color: AppColors.primaryText(context)),
                 ),
                 const SizedBox(height: 2),
-                Text('${_summary.activeLoans} Active • ${_summary.totalLoans - _summary.activeLoans} Closed', style: AppTypography.bodySmall.copyWith(fontSize: 10)),
+                Text('${_summary.activeLoans} Active • ${_summary.totalLoans - _summary.activeLoans} Closed', style: AppTypography.bodySmall.copyWith(fontSize: 10, color: AppColors.secondaryText(context))),
               ],
             ),
           ),
@@ -384,7 +386,7 @@ class _LoanDashboardScreenState extends State<LoanDashboardScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('INTEREST PAID', style: AppTypography.bodySmall.copyWith(fontSize: 10, color: AppColors.textTertiary)),
+                    Text('INTEREST PAID', style: AppTypography.bodySmall.copyWith(fontSize: 10, color: AppColors.placeholder(context))),
                     const Icon(Icons.trending_down_rounded, color: AppColors.accentGold, size: 16),
                   ],
                 ),
@@ -394,7 +396,7 @@ class _LoanDashboardScreenState extends State<LoanDashboardScreen> {
                   style: AppTypography.titleMedium.copyWith(color: AppColors.accentGold, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 2),
-                Text('Cumulative to Date', style: AppTypography.bodySmall.copyWith(fontSize: 10)),
+                Text('Cumulative to Date', style: AppTypography.bodySmall.copyWith(fontSize: 10, color: AppColors.secondaryText(context))),
               ],
             ),
           ),
@@ -423,16 +425,16 @@ class _LoanDashboardScreenState extends State<LoanDashboardScreen> {
                 duration: const Duration(milliseconds: 180),
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 decoration: BoxDecoration(
-                  color: isSelected ? AppColors.primaryGreen : AppColors.surfaceElevated,
+                  color: isSelected ? AppColors.primaryGreen : AppColors.cardContainer(context),
                   borderRadius: BorderRadius.circular(AppDimensions.radiusSm),
                   border: Border.all(
-                    color: isSelected ? AppColors.primaryGreen : AppColors.border,
+                    color: isSelected ? AppColors.primaryGreen : AppColors.inputBorder(context),
                   ),
                 ),
                 child: Text(
                   tab,
                   style: AppTypography.badge.copyWith(
-                    color: isSelected ? AppColors.background : AppColors.textSecondary,
+                    color: isSelected ? Colors.white : AppColors.secondaryText(context),
                     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                   ),
                 ),
@@ -463,13 +465,13 @@ class _LoanDashboardScreenState extends State<LoanDashboardScreen> {
             const SizedBox(height: 16),
             Text(
               'No Loans in this Category',
-              style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w700),
+              style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w700, color: AppColors.primaryText(context)),
             ),
             const SizedBox(height: 6),
             Text(
               'Add your active loans to monitor repayment schedules, interest savings, and upcoming EMIs in one vault.',
               textAlign: TextAlign.center,
-              style: AppTypography.bodySmall,
+              style: AppTypography.bodySmall.copyWith(color: AppColors.secondaryText(context)),
             ),
             const SizedBox(height: 20),
             PrimaryButton(
