@@ -1,3 +1,4 @@
+const { createVerifiedTestUser } = require('./helpers/verifiedUser');
 const request = require('supertest');
 const app = require('../src/app');
 const CardModel = require('../src/models/card.model');
@@ -11,26 +12,22 @@ describe('ENX Money — User-Specific Cards Security & API Tests', () => {
     CardModel._clearStore();
 
     // 1. Register User A (Revanth)
-    const resA = await request(app)
-      .post('/api/auth/register')
-      .send({
+    const resA = await createVerifiedTestUser({
         name: 'Revanth Polamreddy',
         email: 'revanth@enxmoney.com',
         phone: '9876543210',
         password: 'Password123!',
       });
-    tokenUserA = resA.body.data.accessToken;
+    tokenUserA = resA.accessToken;
 
     // 2. Register User B (Sarah Connor)
-    const resB = await request(app)
-      .post('/api/auth/register')
-      .send({
+    const resB = await createVerifiedTestUser({
         name: 'Sarah Connor',
         email: 'sarah.connor@enxmoney.com',
         phone: '9876543211',
         password: 'Password123!',
       });
-    tokenUserB = resB.body.data.accessToken;
+    tokenUserB = resB.accessToken;
   });
 
   describe('1. Authentication & Security Enforcement', () => {

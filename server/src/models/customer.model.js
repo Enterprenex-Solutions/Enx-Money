@@ -1,5 +1,14 @@
 const db = require('../config/db.config');
 const LocationService = require('../services/location.service');
+const CustomerRepository = require('../repositories/customer.repository');
+
+function usePersistentStorage() {
+  if (db.isConnected()) return true;
+  if (process.env.NODE_ENV !== 'test') {
+    throw new Error('Customer database unavailable');
+  }
+  return false;
+}
 const uuidv4 = () => crypto.randomUUID();
 
 // In-memory store for customers and ledger tied to resilience store
@@ -132,7 +141,11 @@ seedInitialCustomers();
 class CustomerModel {
   static async findAll({ userId, search, category, status, balanceType, state, district, pincode } = {}) {
     let list = [];
-    for (const cust of _customersStore.values()) {
+    const source = usePersistentStorage()
+      ? await CustomerRepository.findAll(userId)
+      : _customersStore.values();
+
+    for (const cust of source) {
       const matchesUser = userId
         ? (String(cust.userId) === String(userId))
         : false;
@@ -198,14 +211,23 @@ class CustomerModel {
     };
   }
 
-  static async findById(id) {
-    const cust = _customersStore.get(id);
-    if (!cust || cust.isActive === false) return null;
+  static async findById(id, userId) {
+    const persistent = usePersistentStorage();
+    const cust = persistent
+      ? await CustomerRepository.findById(id, userId)
+      : _customersStore.get(id);
+    if (!userId || !cust || cust.isActive === false ||
+        String(cust.userId) !== String(userId)) return null;
 
     let totalSales = 0;
     let totalPayments = 0;
-    for (const e of _ledgerStore.values()) {
-      if (e.customerId === id) {
+    const entries = persistent
+      ? await CustomerRepository.getLedger(userId, id)
+      : _ledgerStore.values();
+
+    for (const e of entries) {
+      if (e.customerId === id &&
+          String(e.userId) === String(userId)) {
         if (e.entryType === 'GAVE') {
           totalSales += Number(e.amount) || 0;
         } else if (e.entryType === 'GOT') {
@@ -229,7 +251,16 @@ class CustomerModel {
     };
   }
 
-  static async create(data) {
+  static async create(data, connection = null) {
+    const persistent = usePersistentStorage();
+
+    if (persistent && !data.userId) {
+      throw new Error('Customer owner is required');
+    }
+
+    if (persistent && !connection) {
+      return db.withTransaction(conn => this.create(data, conn));
+    }
     // 1. Location Hierarchy Validation (non-blocking for optional address fields)
     const cleanState = data.state ? String(data.state).trim() : '';
     const cleanDistrict = data.district ? String(data.district).trim() : '';
@@ -312,13 +343,17 @@ class CustomerModel {
       updatedAt: new Date().toISOString(),
     };
 
-    _customersStore.set(id, newCust);
+    if (persistent) {
+      await CustomerRepository.insert(newCust, connection);
+    } else {
+      _customersStore.set(id, newCust);
+    }
 
     // If opening balance > 0, record ledger entry
     if (newCust.openingBalance !== 0) {
       const entryType = newCust.openingBalance > 0 ? 'GAVE' : 'GOT';
       const entryId = `ledg_${uuidv4().replace(/-/g, '').slice(0, 8)}`;
-      _ledgerStore.set(entryId, {
+      const openingEntry = {
         id: entryId,
         userId: newCust.userId,
         customerId: id,
@@ -329,16 +364,31 @@ class CustomerModel {
         description: 'Opening Balance Setup',
         entryDate: new Date().toISOString().split('T')[0],
         createdAt: new Date().toISOString(),
-      });
+      };
+
+      if (persistent) {
+        await CustomerRepository.insertLedger(openingEntry, connection);
+      } else {
+        _ledgerStore.set(entryId, openingEntry);
+      }
     }
 
-    db.saveResilienceStore();
+    if (!persistent) db.saveResilienceStore();
     return newCust;
   }
 
-  static async update(id, data) {
-    const cust = _customersStore.get(id);
-    if (!cust || cust.isActive === false) return null;
+  static async update(id, data, userId, connection = null) {
+    const persistent = usePersistentStorage();
+
+    if (persistent && !connection) {
+      return db.withTransaction(conn => this.update(id, data, userId, conn));
+    }
+
+    const cust = persistent
+      ? await CustomerRepository.findById(id, userId, connection, true)
+      : _customersStore.get(id);
+    if (!userId || !cust || cust.isActive === false ||
+        String(cust.userId) !== String(userId)) return null;
 
     const updState = data.state !== undefined ? String(data.state).trim() : (cust.state || '');
     const updDistrict = data.district !== undefined ? String(data.district).trim() : (cust.district || '');
@@ -377,25 +427,57 @@ class CustomerModel {
       updatedAt: new Date().toISOString(),
     };
 
-    _customersStore.set(id, updated);
-    db.saveResilienceStore();
+    if (persistent) {
+      await CustomerRepository.update(updated, connection);
+    } else {
+      _customersStore.set(id, updated);
+      db.saveResilienceStore();
+    }
     return updated;
   }
 
-  static async delete(id) {
-    const cust = _customersStore.get(id);
-    if (!cust) return false;
+  static async delete(id, userId, connection = null) {
+    const persistent = usePersistentStorage();
+
+    if (persistent && !connection) {
+      return db.withTransaction(conn => this.delete(id, userId, conn));
+    }
+
+    const cust = persistent
+      ? await CustomerRepository.findById(id, userId, connection, true)
+      : _customersStore.get(id);
+    if (!userId || !cust || cust.isActive === false ||
+        String(cust.userId) !== String(userId)) return false;
     cust.isActive = false;
     cust.updatedAt = new Date().toISOString();
-    _customersStore.set(id, cust);
-    db.saveResilienceStore();
+    if (persistent) {
+      await CustomerRepository.update(cust, connection);
+    } else {
+      _customersStore.set(id, cust);
+      db.saveResilienceStore();
+    }
     return true;
   }
 
-  static async getLedger(customerId) {
+  static async getLedger(customerId, userId) {
+    const persistent = usePersistentStorage();
+
+    const customer = persistent
+      ? await CustomerRepository.findById(customerId, userId)
+      : _customersStore.get(customerId);
+
+    if (!userId || !customer || customer.isActive === false ||
+        String(customer.userId) !== String(userId)) {
+      return [];
+    }
+    if (persistent) {
+      return CustomerRepository.getLedger(userId, customerId);
+    }
+
     const list = [];
     for (const e of _ledgerStore.values()) {
-      if (e.customerId === customerId) {
+      if (e.customerId === customerId &&
+          String(e.userId) === String(userId)) {
         list.push({ ...e });
       }
     }
@@ -403,13 +485,60 @@ class CustomerModel {
     return list;
   }
 
-  static async addLedgerEntry({ userId = 1, customerId, entryType, amount, paymentMode = 'CASH', description = '', invoiceNumber = '' }) {
-    const cust = _customersStore.get(customerId);
-    if (!cust) throw new Error('Customer not found');
+  static async getLedgerForUser(userId, connection = null) {
+    if (!userId) return [];
 
-    const numAmount = Number(amount);
-    if (isNaN(numAmount) || numAmount <= 0) {
+    if (usePersistentStorage()) {
+      return CustomerRepository.getLedger(userId, null, connection);
+    }
+
+    return Array.from(db.inMemoryStore.khataEntries.values()).filter(
+      entry => String(entry.userId) === String(userId)
+    );
+  }
+
+  static async addLedgerEntry({ userId, customerId, entryType, amount, paymentMode = 'CASH', description = '', invoiceNumber = '',
+    initialInvoicePayment = false }, connection = null) {
+
+    const persistent = usePersistentStorage();
+
+    if (persistent && !connection) {
+      return db.withTransaction(conn =>
+        this.addLedgerEntry({
+          userId, customerId, entryType, amount, paymentMode,
+          description, invoiceNumber, initialInvoicePayment,
+        }, conn)
+      );
+    }
+
+    const cust = persistent
+      ? await CustomerRepository.findById(
+          customerId, userId, connection, true
+        )
+      : _customersStore.get(customerId);
+    if (!userId || !cust || cust.isActive === false ||
+        String(cust.userId) !== String(userId)) {
+      throw new Error('Customer not found');
+    }
+
+    const numAmount = Number(Number(amount).toFixed(2));
+    if (!Number.isFinite(numAmount) || numAmount <= 0) {
       throw new Error('Valid positive amount is required');
+    }
+
+    if (
+      entryType === 'GOT' &&
+      invoiceNumber &&
+      !initialInvoicePayment
+    ) {
+      const InvoiceModel = require('./invoice.model');
+
+      await InvoiceModel.validateLinkedPayment({
+        userId,
+        customerId,
+        invoiceNumber,
+        amount: numAmount,
+      }, connection);
     }
 
     if (entryType === 'GAVE') {
@@ -420,8 +549,14 @@ class CustomerModel {
       throw new Error('Invalid entry type. Must be GAVE or GOT');
     }
 
+    cust.currentBalance = Number(cust.currentBalance.toFixed(2));
     cust.updatedAt = new Date().toISOString();
-    _customersStore.set(customerId, cust);
+
+    if (persistent) {
+      await CustomerRepository.update(cust, connection);
+    } else {
+      _customersStore.set(customerId, cust);
+    }
 
     const entryId = `ledg_${uuidv4().replace(/-/g, '').slice(0, 8)}`;
     const entry = {
@@ -438,8 +573,12 @@ class CustomerModel {
       createdAt: new Date().toISOString(),
     };
 
-    _ledgerStore.set(entryId, entry);
-    db.saveResilienceStore();
+    if (persistent) {
+      await CustomerRepository.insertLedger(entry, connection);
+    } else {
+      _ledgerStore.set(entryId, entry);
+      db.saveResilienceStore();
+    }
 
     // Sync with Business Transactions Store
     try {
@@ -453,9 +592,10 @@ class CustomerModel {
           amount: numAmount,
           paymentMode: paymentMode || 'CREDIT',
           note: `Sale to ${cust.name}${description ? ': ' + description : ''}`,
+          status: 'UNPAID',
           referenceType: 'KHATA_SALE',
           referenceId: entryId,
-        });
+        }, connection);
       } else if (entryType === 'GOT') {
         await TransactionModel.create({
           userId: cust.userId || userId,
@@ -467,9 +607,10 @@ class CustomerModel {
           note: `Payment from ${cust.name}${description ? ': ' + description : ''}`,
           referenceType: 'KHATA_PAYMENT',
           referenceId: entryId,
-        });
+        }, connection);
       }
     } catch (err) {
+      if (persistent) throw err;
       console.warn('[CustomerModel] Transaction sync warning:', err.message);
     }
 

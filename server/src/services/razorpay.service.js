@@ -6,28 +6,25 @@
 const crypto = require('crypto');
 
 function getKeyId() {
-  const key = process.env.RAZORPAY_KEY_ID;
-  if (!key || key.startsWith('rzp_test_')) {
-    return 'rzp_live_ThjlhbHvQ4iaQV';
-  }
-  return key;
+  return process.env.RAZORPAY_KEY_ID || '';
 }
 
 function getKeySecret() {
-  const secret = process.env.RAZORPAY_KEY_SECRET;
-  if (!secret || secret === 'XI8094mTE5f4DzOmCJpw23oL' || secret === 'qO8RdiLp42oez5ZF6O5XvF3w' || secret === 'lFpHO5pVRTFBfB0lVIQtTiB4') {
-    return 'obTkTnLgWoM2bkq35zhUY7Og';
-  }
-  return secret;
+  return process.env.RAZORPAY_KEY_SECRET || '';
 }
 
 function getWebhookSecret() {
-  return process.env.RAZORPAY_WEBHOOK_SECRET || 'enx_live_webhook_2026';
+  return process.env.RAZORPAY_WEBHOOK_SECRET || '';
 }
 
 function isSimulator() {
-  const keyId = getKeyId();
-  return !keyId || keyId.startsWith('rzp_test_sim') || process.env.RAZORPAY_PROVIDER === 'simulator';
+  if (process.env.RAZORPAY_PROVIDER === 'simulator') {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Simulator prohibited in production');
+    }
+    return true;
+  }
+  return false;
 }
 
 let Razorpay = null;
@@ -38,15 +35,22 @@ try {
 }
 
 function getRazorpayInstance() {
-  if (isSimulator() || !Razorpay) return null;
+  if (isSimulator()) return null;
+
   const keyId = getKeyId();
   const keySecret = getKeySecret();
-  if (!keyId || !keySecret) return null;
-  return new Razorpay({ key_id: keyId, key_secret: keySecret });
+
+  if (!Razorpay || !keyId || !keySecret) {
+    throw new Error('Razorpay configuration missing');
+  }
+
+  return new Razorpay({
+    key_id: keyId,
+    key_secret: keySecret
+  });
 }
 
 const KEY_ID = getKeyId();
-const KEY_SECRET = getKeySecret();
 const IS_SIMULATOR = isSimulator();
 
 const { getSettlementMetadata, SETTLEMENT_CONFIG } = require('../config/settlement.config');
@@ -98,51 +102,39 @@ async function createOrder(amountInPaise, currency = 'INR', receiptId, extraNote
 /**
  * Verify Razorpay payment signature (HMAC-SHA256)
  */
-function verifyPaymentSignature(orderId, paymentId, signature) {
-  const secret = getKeySecret();
-  if (
-    isSimulator() ||
-    !secret ||
-    (orderId && orderId.startsWith('order_sim_')) ||
-    (paymentId && paymentId.startsWith('pay_sim_')) ||
-    (signature && signature.startsWith('sim_sig_'))
-  ) {
-    // Simulator / Mock test payment: accept
-    console.log(`[Razorpay Simulator/Test] Verifying payment: ${paymentId}`);
-    return Boolean(paymentId) && (
-      paymentId.startsWith('pay_sim_') ||
-      paymentId.startsWith('pay_test_') ||
-      paymentId.startsWith('pay_') ||
-      Boolean(signature)
-    );
+function verifyHmac(body, signature, secret) {
+  if (!secret || typeof signature !== 'string' ||
+      !/^[a-fA-F0-9]{64}$/.test(signature)) {
+    return false;
   }
-  const body = `${orderId}|${paymentId}`;
-  const expectedSignature = crypto
+
+  const expected = crypto
     .createHmac('sha256', secret)
     .update(body)
-    .digest('hex');
-  return expectedSignature === signature;
+    .digest();
+
+  const received = Buffer.from(signature, 'hex');
+  return crypto.timingSafeEqual(expected, received);
+}
+
+function verifyPaymentSignature(orderId, paymentId, signature) {
+  if (!orderId || !paymentId) return false;
+
+  return verifyHmac(
+    `${orderId}|${paymentId}`,
+    signature,
+    getKeySecret()
+  );
 }
 
 function verifyWebhookSignature(rawBody, signature, webhookSecret) {
-  if (!signature) return false;
-  const primarySecret = webhookSecret || getWebhookSecret();
-  const expectedPrimary = crypto
-    .createHmac('sha256', primarySecret)
-    .update(rawBody)
-    .digest('hex');
-  if (expectedPrimary === signature) return true;
+  if (!rawBody) return false;
 
-  // Resilient fallback to key secret
-  const keySecret = getKeySecret();
-  if (keySecret && keySecret !== primarySecret) {
-    const expectedKey = crypto
-      .createHmac('sha256', keySecret)
-      .update(rawBody)
-      .digest('hex');
-    if (expectedKey === signature) return true;
-  }
-  return false;
+  return verifyHmac(
+    rawBody,
+    signature,
+    webhookSecret || getWebhookSecret()
+  );
 }
 
 /**

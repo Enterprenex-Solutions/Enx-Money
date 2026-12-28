@@ -16,6 +16,7 @@ class ExpenseItem {
   final String status;
   final String? supplierId;
   final String? supplierName;
+  final String? taxType;
   final double? gstRate;
   final String? gstin;
   final double? taxableAmount;
@@ -42,6 +43,7 @@ class ExpenseItem {
     this.status = 'PAID',
     this.supplierId,
     this.supplierName,
+    this.taxType,
     this.gstRate,
     this.gstin,
     this.taxableAmount,
@@ -56,7 +58,7 @@ class ExpenseItem {
 
   String get displayTitle => note.isNotEmpty ? note : '$category Expense';
 
-  bool get isPaid => status.toUpperCase() == 'PAID';
+  bool get isPaid => ['PAID', 'SETTLED'].contains(status.toUpperCase());
   bool get isPending => status.toUpperCase() == 'PENDING' || status.toUpperCase() == 'UNPAID';
 
   IconData get categoryIcon {
@@ -107,6 +109,7 @@ class ExpenseItem {
       status: json['status']?.toString() ?? 'PAID',
       supplierId: json['supplierId']?.toString(),
       supplierName: json['supplierName']?.toString(),
+      taxType: json['taxType']?.toString(),
       gstRate: json['gstRate'] != null ? (json['gstRate'] as num).toDouble() : null,
       gstin: json['gstin']?.toString(),
       taxableAmount: json['taxableAmount'] != null ? (json['taxableAmount'] as num).toDouble() : null,
@@ -136,6 +139,7 @@ class ExpenseItem {
       'status': status,
       'supplierId': supplierId,
       'supplierName': supplierName,
+      if (taxType != null) 'taxType': taxType,
       'gstRate': gstRate,
       'gstin': gstin,
       'taxableAmount': taxableAmount,

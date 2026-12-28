@@ -1,3 +1,6 @@
+import '../widgets/invoice_payment_picker.dart';
+import '../../../invoices/data/invoices_repository.dart';
+import '../../../invoices/models/invoice_model.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/constants/app_colors.dart';
@@ -23,6 +26,10 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> with Sing
 
   late CustomerModel _customer;
   List<LedgerEntryModel> _ledgerEntries = [];
+  final InvoicesRepository _invoicesRepository = InvoicesRepository();
+  List<InvoiceModel> _invoices = [];
+  bool _invoiceLoadFailed = false;
+  int _loadGeneration = 0;
   bool _isLoading = true;
   late TabController _tabController;
 
@@ -41,20 +48,50 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> with Sing
   }
 
   Future<void> _loadData() async {
+    if (!mounted) return;
+
+    final generation = ++_loadGeneration;
+    final customerId = _customer.id;
+
     setState(() => _isLoading = true);
+
+    CustomerModel? updatedCust;
+    List<LedgerEntryModel>? entries;
+
     try {
-      final updatedCust = await _repository.getCustomerById(_customer.id);
-      final entries = await _repository.getCustomerLedger(_customer.id);
-      if (mounted) {
-        setState(() {
-          _customer = updatedCust;
-          _ledgerEntries = entries;
-          _isLoading = false;
-        });
-      }
+      updatedCust = await _repository.getCustomerById(customerId);
+      entries = await _repository.getCustomerLedger(customerId);
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      // Preserve existing customer information if refresh fails.
     }
+
+    List<InvoiceModel> invoices = [];
+    bool invoiceLoadFailed = false;
+
+    try {
+      final allInvoices = await _invoicesRepository.getInvoices();
+
+      invoices = allInvoices.where(
+        (invoice) => invoice.customerId == customerId,
+      ).toList();
+
+      invoices.sort(
+        (a, b) => b.invoiceDate.compareTo(a.invoiceDate),
+      );
+    } catch (_) {
+      invoiceLoadFailed = true;
+    }
+
+    if (!mounted || generation != _loadGeneration) return;
+
+    setState(() {
+      if (updatedCust != null) _customer = updatedCust;
+      if (entries != null) _ledgerEntries = entries;
+
+      _invoices = invoices;
+      _invoiceLoadFailed = invoiceLoadFailed;
+      _isLoading = false;
+    });
   }
 
   void _showAddEntryDialog(String defaultType) {
@@ -216,11 +253,32 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> with Sing
                       ),
                       onPressed: () async {
                         final amt = double.tryParse(amountController.text.trim());
-                        if (amt == null || amt <= 0) return;
+                        if (amt == null || !amt.isFinite || amt <= 0) return;
+
+                        final paymentCustomerId = _customer.id;
+                        final paymentEntryType = entryType;
+                        String? invoiceNumber = '';
+
+                        if (entryType == 'GOT') {
+                          invoiceNumber = await selectInvoiceForPayment(
+                            context,
+                            customerId: paymentCustomerId,
+                            amount: amt,
+                          );
+
+                          if (invoiceNumber == null || !context.mounted) {
+                            return;
+                          }
+                        }
+
+                        if (!context.mounted) return;
+                        if (entryType != paymentEntryType) return;
 
                         Navigator.pop(context);
                         try {
-                          await _repository.addLedgerEntry(_customer.id, {
+                          await _repository.addLedgerEntry(paymentCustomerId, {
+                            if (invoiceNumber.isNotEmpty)
+                              'invoiceNumber': invoiceNumber,
                             'entryType': entryType,
                             'amount': amt,
                             'paymentMode': paymentMode,
@@ -691,18 +749,75 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> with Sing
     );
   }
 
-  Widget _buildInvoicesTab(Color cardBg, Color cardBorder, Color textPrimary, Color textSecondary) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        _buildInvoiceCard('INV-2026-0042', '16 Aug 2026', 30000.00, 'UNPAID', const Color(0xFFEF4444), cardBg, cardBorder, textPrimary, textSecondary),
-        _buildInvoiceCard('INV-2026-0038', '02 Aug 2026', 15000.00, 'PARTIAL', const Color(0xFFF59E0B), cardBg, cardBorder, textPrimary, textSecondary),
-        _buildInvoiceCard('INV-2026-0021', '12 Jul 2026', 25000.00, 'PAID', const Color(0xFF10B981), cardBg, cardBorder, textPrimary, textSecondary),
-      ],
+  Widget _buildInvoicesTab(
+    Color cardBg,
+    Color cardBorder,
+    Color textPrimary,
+    Color textSecondary,
+  ) {
+    if (_invoiceLoadFailed) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Unable to load invoices'),
+            TextButton(
+              onPressed: _loadData,
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_invoices.isEmpty) {
+      return Center(
+        child: Text(
+          'No invoices found for this customer',
+          style: TextStyle(color: textSecondary),
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _loadData,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          for (final invoice in _invoices)
+            _buildInvoiceCard(
+              invoice,
+              cardBg,
+              cardBorder,
+              textPrimary,
+              textSecondary,
+            ),
+        ],
+      ),
     );
   }
 
-  Widget _buildInvoiceCard(String invNo, String date, double amount, String status, Color statusColor, Color cardBg, Color cardBorder, Color textPrimary, Color textSecondary) {
+  Widget _buildInvoiceCard(
+    InvoiceModel invoice,
+    Color cardBg,
+    Color cardBorder,
+    Color textPrimary,
+    Color textSecondary,
+  ) {
+    final invNo = invoice.invoiceNumber;
+    final parsedDate = DateTime.tryParse(invoice.invoiceDate);
+    final date = parsedDate != null
+        ? DateFormat('dd MMM yyyy').format(parsedDate)
+        : invoice.invoiceDate;
+    final amount = invoice.grandTotal;
+    final status = invoice.paymentStatus.toUpperCase();
+
+    final statusColor = status == 'PAID'
+        ? const Color(0xFF10B981)
+        : status == 'PARTIAL'
+            ? const Color(0xFFF59E0B)
+            : const Color(0xFFEF4444);
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
@@ -720,6 +835,18 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> with Sing
               Text(invNo, style: TextStyle(color: textPrimary, fontWeight: FontWeight.bold, fontSize: 14)),
               const SizedBox(height: 3),
               Text(date, style: TextStyle(color: textSecondary, fontSize: 12)),
+              const SizedBox(height: 6),
+              Text(
+                'Paid: ₹${_currencyFormat.format(invoice.amountPaid)}',
+                style: const TextStyle(
+                  color: Color(0xFF10B981),
+                  fontSize: 12,
+                ),
+              ),
+              Text(
+                'Due: ₹${_currencyFormat.format(invoice.balanceDue)}',
+                style: TextStyle(color: textSecondary, fontSize: 12),
+              ),
             ],
           ),
           Row(
@@ -743,8 +870,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> with Sing
                   ),
                 ],
               ),
-              const SizedBox(width: 8),
-              Icon(Icons.chevron_right_rounded, color: textSecondary),
+
             ],
           ),
         ],

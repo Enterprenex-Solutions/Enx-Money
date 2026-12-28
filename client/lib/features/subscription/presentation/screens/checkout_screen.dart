@@ -1,3 +1,5 @@
+import '../../models/subscription_json.dart';
+import '../../../../core/network/api_config.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../models/plan_model.dart';
@@ -61,7 +63,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           final data = result!['data'] as Map<String, dynamic>;
           _couponValid = data['valid'] == true;
           _couponMessage = data['message'] as String?;
-          _discountAmount = _couponValid ? (data['discount'] as num?)?.toDouble() ?? 0 : 0;
+          _discountAmount = _couponValid ? subscriptionDecimal(data['discount']) ?? 0 : 0;
         } else {
           _couponValid = false;
           _couponMessage = 'Invalid coupon code';
@@ -80,6 +82,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     });
 
     try {
+      var qaOrderCreated = false;
       final success = await PaymentGatewayService.startSubscriptionCheckout(
         context: context,
         plan: widget.plan,
@@ -87,11 +90,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         discount: _discountAmount,
         couponCode: _couponValid ? _couponCtrl.text.trim() : null,
         isUpiIntentOnly: isUpiIntentOnly,
+        onQaOrderCreated: (_) => qaOrderCreated = true,
       );
 
       if (success == true && mounted) {
         Navigator.of(context).pop(true);
-      } else if (mounted) {
+      } else if (mounted && !qaOrderCreated) {
         setState(() {
           _errorMessage = 'Transaction cancelled or failed. Please try again.';
         });
@@ -277,7 +281,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         const SizedBox(width: 8),
                         const Expanded(
                           child: Text(
-                            'Verified Business Checkout',
+                            ApiConfig.subscriptionQaEnabled
+                                ? 'Local QA Checkout'
+                                : 'Subscription Checkout',
                             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF10B981)),
                           ),
                         ),
@@ -287,7 +293,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             color: const Color(0xFF10B981).withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(4),
                           ),
-                          child: const Text('100% SECURE', style: TextStyle(color: Color(0xFF10B981), fontSize: 9, fontWeight: FontWeight.bold)),
+                          child: const Text(ApiConfig.subscriptionQaEnabled
+                              ? 'QA MODE'
+                              : 'ENX MONEY', style: TextStyle(color: Color(0xFF10B981), fontSize: 9, fontWeight: FontWeight.bold)),
                         ),
                       ],
                     ),
@@ -298,7 +306,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     ),
                     const SizedBox(height: 2),
                     const Text(
-                      '256-Bit SSL Encrypted • PCI-DSS Compliant Payment Routing',
+                      ApiConfig.subscriptionQaEnabled
+                          ? 'Simulated transactions. No actual money will be transferred.'
+                          : 'Payment confirmation is verified by ENX Money.',
                       style: TextStyle(color: Colors.grey, fontSize: 12),
                     ),
                   ],
@@ -368,7 +378,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               // Primary CTA: Direct UPI Intent (GPay / PhonePe / Paytm)
               SizedBox(
                 width: double.infinity,
-                height: 52,
+                height: 64,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF10B981),
@@ -405,8 +415,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             SizedBox(width: 8),
                             Flexible(
                               child: Text(
-                                'Direct UPI Intent (GPay / PhonePe / Paytm)',
-                                overflow: TextOverflow.ellipsis,
+                                ApiConfig.subscriptionQaEnabled
+                                    ? 'Create QA UPI order'
+                                    : 'Direct UPI Intent (GPay / PhonePe / Paytm)',
+                                softWrap: true,
+                                textAlign: TextAlign.center,
                                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                               ),
                             ),
@@ -441,7 +454,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     : Text(
                         widget.plan.isFree
                             ? 'Get Started Free'
-                            : 'Pay ₹${_fmt.format(_finalAmount * 1.18)} via Gateway (Cards / NetBanking / AutoPay)',
+                            : (ApiConfig.subscriptionQaEnabled
+                                ? 'Create QA gateway order'
+                                : 'Pay ₹${_fmt.format(_finalAmount * 1.18)} via Gateway (Cards / NetBanking)'),
                         textAlign: TextAlign.center,
                         style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
                       ),
@@ -453,8 +468,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               children: [
                 const Icon(Icons.security_rounded, size: 14, color: Colors.grey),
                 const SizedBox(width: 4),
-                Text('Secured by Razorpay • Cancel anytime',
-                  style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                Flexible(
+                  child: Text(
+                    ApiConfig.subscriptionQaEnabled
+                        ? 'QA simulator — No real payment'
+                        : 'Payment through Razorpay',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.grey,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -499,12 +524,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     children: [
                       const Icon(Icons.help_outline_rounded, size: 16, color: Color(0xFF10B981)),
                       const SizedBox(width: 8),
-                      Text(
-                        'Billing Assistance & Refund Inquiries',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      Expanded(
+                        child: Text(
+                          'Billing Assistance & Refund Inquiries',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          ),
                         ),
                       ),
                     ],

@@ -33,9 +33,9 @@ class FintechAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark ? AppColors.background : AppColors.brandBackground;
-    final btnBg = isDark ? AppColors.surface : Colors.white;
-    final btnBorder = isDark ? AppColors.border : AppColors.brandBorder;
+    final bgColor = AppColors.surfaceBackground(context);
+    final btnBg = AppColors.cardContainer(context);
+    final btnBorder = isDark ? AppColors.darkBorder : AppColors.brandBorder;
     final iconColor = isDark ? AppColors.pureWhite : AppColors.brandNavy;
     final titleColor = isDark ? Colors.white : AppColors.brandNavy;
 
@@ -99,7 +99,7 @@ class FintechAppBar extends StatelessWidget implements PreferredSizeWidget {
                         Text(
                           subtitle!,
                           style: AppTypography.labelSmall.copyWith(
-                            color: isDark ? AppColors.textTertiary : AppColors.brandTextSecondary,
+                            color: AppColors.secondaryText(context),
                             fontSize: 11,
                           ),
                         ),

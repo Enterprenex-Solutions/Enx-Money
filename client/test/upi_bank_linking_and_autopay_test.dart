@@ -134,7 +134,7 @@ void main() {
       expect(find.text('Set 4/6-Digit UPI PIN (Debit Card Required)'), findsOneWidget);
     });
 
-    testWidgets('UPI PIN modal accepts debit card details and 4/6 digit PIN', (tester) async {
+    testWidgets('UPI PIN setup does not expose a local credential form', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -160,13 +160,14 @@ void main() {
       await tester.tap(find.text('Set 4/6-Digit UPI PIN (Debit Card Required)'));
       await tester.pumpAndSettle();
 
-      // Verify debit card and PIN form
-      expect(find.text('Set UPI PIN for ICICI Bank'), findsOneWidget);
-      expect(find.text('Last 6 Digits of Debit Card'), findsOneWidget);
-      expect(find.text('Valid Thru (MM)'), findsOneWidget);
-      expect(find.text('Valid Thru (YY)'), findsOneWidget);
-      expect(find.text('Set New 4 or 6-Digit UPI PIN'), findsOneWidget);
-      expect(find.text('Confirm UPI PIN'), findsOneWidget);
+      // Sensitive credential form must not be displayed.
+      expect(find.text('Set UPI PIN for ICICI Bank'), findsNothing);
+      expect(find.text('Last 6 Digits of Debit Card'), findsNothing);
+      expect(find.text('Valid Thru (MM)'), findsNothing);
+      expect(find.text('Valid Thru (YY)'), findsNothing);
+      expect(find.text('Set New 4 or 6-Digit UPI PIN'), findsNothing);
+      expect(find.text('Confirm UPI PIN'), findsNothing);
+      expect(find.text('Account Found!'), findsOneWidget);
     });
   });
 
@@ -223,7 +224,7 @@ void main() {
       expect(find.text('Resume'), findsOneWidget);
     });
 
-    testWidgets('Tapping Pause toggles mandate to PAUSED, Resume toggles back to ACTIVE', (tester) async {
+    testWidgets('Failed mandate pause request preserves the original status', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -251,19 +252,14 @@ void main() {
       expect(find.text('ACTIVE'), findsOneWidget);
       expect(find.text('Pause'), findsOneWidget);
 
-      // Tap Pause
+      // A rejected backend request must not change the status.
       await tester.tap(find.text('Pause'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('PAUSED'), findsOneWidget);
-      expect(find.text('Resume'), findsOneWidget);
-
-      // Tap Resume
-      await tester.tap(find.text('Resume'));
       await tester.pumpAndSettle();
 
       expect(find.text('ACTIVE'), findsOneWidget);
       expect(find.text('Pause'), findsOneWidget);
+      expect(find.text('Resume'), findsNothing);
+      expect(find.text('PAUSED'), findsNothing);
     });
 
     testWidgets('Setup New AutoPay modal opens with form inputs and Until Cancelled toggle', (tester) async {

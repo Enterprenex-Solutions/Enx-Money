@@ -1,10 +1,10 @@
 const express = require('express');
 const AnalyticsController = require('../controllers/analytics.controller');
-const { optionalAuth } = require('../middleware/auth.middleware');
+const { authenticateToken } = require('../middleware/auth.middleware');
 
 const router = express.Router();
 
-router.use(optionalAuth);
+router.use(authenticateToken);
 
 // Anjali Branch & Data Analysis Core Endpoints
 router.get('/kpi', AnalyticsController.getKpi);

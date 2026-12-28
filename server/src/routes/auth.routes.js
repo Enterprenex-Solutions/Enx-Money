@@ -22,10 +22,10 @@ router.post(['/register', '/register/'], validateRegister, AuthController.regist
 router.post(['/login', '/login/'], validateLogin, AuthController.login);
 router.post(['/send-otp', '/send-otp/'], otpRateLimiter, validateSendOtp, AuthController.sendOtp);
 router.post(['/resend-otp', '/resend-otp/'], otpRateLimiter, validateSendOtp, AuthController.resendOtp);
-router.post(['/verify-otp', '/verify-otp/'], validateVerifyOtp, AuthController.verifyOtp);
-router.post(['/forgot-password', '/forgot-password/'], validateForgotPassword, AuthController.forgotPassword);
-router.post(['/verify-reset-otp', '/verify-reset-otp/'], validateVerifyResetOtp, AuthController.verifyResetOtp);
-router.post(['/reset-password', '/reset-password/'], validateResetPassword, AuthController.resetPassword);
+router.post(['/verify-otp', '/verify-otp/'], otpRateLimiter, validateVerifyOtp, AuthController.verifyOtp);
+router.post(['/forgot-password', '/forgot-password/'], otpRateLimiter, validateForgotPassword, AuthController.forgotPassword);
+router.post(['/verify-reset-otp', '/verify-reset-otp/'], otpRateLimiter, validateVerifyResetOtp, AuthController.verifyResetOtp);
+router.post(['/reset-password', '/reset-password/'], otpRateLimiter, validateResetPassword, AuthController.resetPassword);
 
 // Security Questions & Password Recovery Endpoints
 router.get('/security-questions', SecurityQuestionsController.getCatalog);
@@ -43,8 +43,9 @@ router.post('/logout', authenticateToken, AuthController.logout);
 router.post(['/kyc/verify', '/kyc'], authenticateToken, AuthController.submitKyc);
 
 // Google Play Account Deletion Policy Compliance Endpoints
-router.delete(['/account', '/delete-account'], authenticateToken, AuthController.deleteAccount);
-router.post(['/request-deletion', '/delete-request'], AuthController.requestDeletion);
+router.delete(['/account', '/delete-account'], authenticateToken, otpRateLimiter, AuthController.deleteAccount);
+router.post(['/request-deletion', '/delete-request'], otpRateLimiter, AuthController.requestDeletion);
+router.post(['/confirm-deletion', '/delete-confirm'], otpRateLimiter, AuthController.confirmDeletion);
 
 // Multi-Device Login Approval & Device Management Endpoints
 router.get(['/device-approval-status/:requestId', '/device-approval-status/:requestId/'], AuthController.checkDeviceApprovalStatus);

@@ -1,3 +1,4 @@
+import '../../models/subscription_json.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../data/subscription_repository.dart';
@@ -252,7 +253,7 @@ class _BillingDashboardScreenState extends State<BillingDashboardScreen> {
                                 const Icon(Icons.calendar_today_outlined, size: 16, color: Color(0xFF94A3B8)),
                                 const SizedBox(width: 8),
                                 Text(
-                                  sub!.cancelAtPeriodEnd
+                                  (sub!.cancelAtPeriodEnd || !sub.autoRenew)
                                       ? 'Expires on: ${DateFormat('dd MMM yyyy').format(sub.currentPeriodEnd!)}'
                                       : 'Renews on: ${DateFormat('dd MMM yyyy').format(sub.currentPeriodEnd!)}',
                                   style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
@@ -476,14 +477,17 @@ class _BillingDashboardScreenState extends State<BillingDashboardScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
-              'Payment & Transaction History',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
+            const Expanded(
+              child: Text(
+                'Payment & Transaction History',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
               ),
             ),
+            const SizedBox(width: 12),
             Text(
               '${_payments.isNotEmpty ? _payments.length : _invoices.length} Transactions',
               style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
@@ -528,7 +532,7 @@ class _BillingDashboardScreenState extends State<BillingDashboardScreen> {
               final p = _payments[idx];
               final txnId = (p['gateway_payment_id'] ?? p['payment_id'] ?? p['order_id'] ?? p['id'] ?? 'pay_tx_$idx').toString();
               final planName = (p['plan_display_name'] ?? p['plan_name'] ?? p['plan_id'] ?? 'Subscription').toString();
-              final amount = (p['amount'] as num?)?.toDouble() ?? 0;
+              final amount = subscriptionDecimal(p['amount']) ?? 0;
               final status = (p['status'] ?? 'SUCCESS').toString().toUpperCase();
               final createdAt = p['created_at'] != null ? DateTime.tryParse(p['created_at'].toString()) : null;
               final isSuccess = status == 'SUCCESS' || status == 'PAID';

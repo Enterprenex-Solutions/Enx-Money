@@ -51,15 +51,13 @@ void main() {
   });
 
   group('FinanceModeRepository Tests', () {
-    test('Returns default fallback accounts when offline', () async {
+    test('Does not fabricate accounts when offline', () async {
       final repo = FinanceModeRepository();
       final accounts = await repo.getAccounts();
-      expect(accounts, isNotEmpty);
-      expect(accounts.any((a) => a.isBusiness), isTrue);
-      expect(accounts.any((a) => a.isPersonal), isTrue);
+      expect(accounts, isEmpty);
     }, timeout: const Timeout(Duration(seconds: 60)));
 
-    test('Transfers funds with simulated fallback', () async {
+    test('Does not report successful transfers when offline', () async {
       final repo = FinanceModeRepository();
       final result = await repo.transferFunds(
         fromAccountId: 'acc_b01',
@@ -71,7 +69,9 @@ void main() {
       );
 
       expect(result, isNotNull);
-      expect(result['success'], isTrue);
+      expect(result['success'], isFalse);
+      expect(result['data'], isNull);
+      expect(result['message'], isNotEmpty);
     });
   });
 }

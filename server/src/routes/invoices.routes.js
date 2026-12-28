@@ -1,7 +1,11 @@
 const express = require('express');
 const InvoicesController = require('../controllers/invoices.controller');
 
+const { authenticateToken } = require('../middleware/auth.middleware');
+
 const router = express.Router();
+
+router.use(authenticateToken);
 
 router.get('/', InvoicesController.getInvoices);
 router.post('/', InvoicesController.createInvoice);

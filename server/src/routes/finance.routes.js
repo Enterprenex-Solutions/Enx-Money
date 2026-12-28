@@ -1,7 +1,10 @@
 const express = require('express');
 const FinanceController = require('../controllers/finance.controller');
 
+const { authenticate } = require('../middleware/auth.middleware');
 const router = express.Router();
+
+router.use(authenticate);
 
 // Profiles
 router.get('/profile', FinanceController.getProfiles);

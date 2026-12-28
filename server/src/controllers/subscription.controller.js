@@ -8,6 +8,13 @@ const subscriptionModel = require('../models/subscription.model');
 const paymentModel = require('../models/payment.model');
 const invoiceModel = require('../models/subscriptionInvoice.model');
 const razorpayService = require('../services/razorpay.service');
+const {
+  fulfillSubscription
+} = require('../services/subscription-fulfillment.service');
+const {
+  withSubscriptionTransaction
+} = require('../config/db.config');
+
 const { SETTLEMENT_CONFIG } = require('../config/settlement.config');
 const { inMemoryStore, isConnected, query } = require('../config/db.config');
 
@@ -38,25 +45,64 @@ exports.getSubscription = async (req, res) => {
 // ── POST /api/v1/subscription/checkout ───────────────────────────────────────
 exports.checkout = async (req, res) => {
   try {
-    if (!req.user) {
-      req.user = { id: req.body?.user_id || 'usr_guest_' + Date.now().toString(36), email: req.body?.email || 'guest@enxmoney.com', name: 'Valued Customer' };
+    if (!req.user || !req.user.id) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required'
+      });
     }
-    const plan_id = req.body.plan_id || req.body.planId || 'advanced';
-    const billing_cycle = (req.body.billing_cycle || req.body.billingCycle || 'MONTHLY').toUpperCase();
-    const coupon_code = req.body.coupon_code || req.body.couponCode;
+    const body = req.body || {};
+    const plan_id = body.plan_id || body.planId;
+
+    const billing_cycle = String(
+      body.billing_cycle || body.billingCycle || 'MONTHLY'
+    ).toUpperCase();
+
+    const coupon_code = body.coupon_code || body.couponCode;
+
+    if (typeof plan_id !== 'string' || !plan_id) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid plan_id required'
+      });
+    }
+
+    if (!['MONTHLY', 'YEARLY'].includes(billing_cycle)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid billing cycle'
+      });
+    }
+
+    if (coupon_code && typeof coupon_code !== 'string') {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid coupon code'
+      });
+    }
 
     await subscriptionModel.seedDefaultPlans();
     const plan = await subscriptionModel.getPlanById(plan_id);
     if (!plan) return res.status(404).json({ success: false, message: 'Plan not found' });
     if (plan.name === 'FREE') {
-      // Free plan — no payment, activate immediately
-      const periodEnd = new Date();
-      periodEnd.setFullYear(periodEnd.getFullYear() + 100);
-      const sub = await subscriptionModel.createSubscription({
-        user_id: req.user.id, plan_id: plan.id, status: 'ACTIVE',
-        billing_cycle: 'MONTHLY', current_period_end: periodEnd,
+      const existing = await subscriptionModel.getUserSubscription(
+        req.user.id
+      );
+
+      if (existing?.id && existing.plan_id !== plan.id) {
+        return res.status(409).json({
+          success: false,
+          message: 'Cancel or schedule downgrade of active paid subscription first'
+        });
+      }
+
+      return res.json({
+        success: true,
+        data: {
+          subscription: existing,
+          free_plan: true
+        }
       });
-      return res.json({ success: true, data: { subscription: sub, free_plan: true } });
     }
 
     // Calculate base and GST amounts
@@ -77,6 +123,20 @@ exports.checkout = async (req, res) => {
     const gstAmount = Math.round(taxableAmount * gstRate * 100) / 100;
     const finalAmount = Math.round((taxableAmount + gstAmount) * 100) / 100;
     const amountInPaise = Math.round(finalAmount * 100);
+
+    if (!isConnected() && !razorpayService.IS_SIMULATOR) {
+      return res.status(503).json({
+        success: false,
+        message: 'Payment database unavailable'
+      });
+    }
+
+    if (!Number.isSafeInteger(amountInPaise) || amountInPaise < 100) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid checkout amount'
+      });
+    }
 
     const receiptId = `enx_sub_${req.user.id.substring(0, 8)}_${Date.now()}`;
     const idempotencyKey = `${req.user.id}_${plan.id}_${billing_cycle}_${Date.now()}`;
@@ -134,11 +194,11 @@ exports.checkout = async (req, res) => {
         payment_id: paymentRecord.id,
         merchant_name: 'ENX Money',
         business_name: 'ENX Money',
-        upi_intent_url: upiIntentUrl,
-        upi_qr_data: upiIntentUrl,
-        upi_vpa: vpa,
-        merchant_upi_link: SETTLEMENT_CONFIG.MERCHANT_UPI_LINK,
-        payment_link: SETTLEMENT_CONFIG.MERCHANT_UPI_LINK,
+        upi_intent_url: razorpayService.IS_SIMULATOR ? null : upiIntentUrl,
+        upi_qr_data: razorpayService.IS_SIMULATOR ? null : upiIntentUrl,
+        upi_vpa: razorpayService.IS_SIMULATOR ? null : vpa,
+        merchant_upi_link: razorpayService.IS_SIMULATOR ? null : SETTLEMENT_CONFIG.MERCHANT_UPI_LINK,
+        payment_link: razorpayService.IS_SIMULATOR ? null : SETTLEMENT_CONFIG.MERCHANT_UPI_LINK,
         _simulated: razorpayService.IS_SIMULATOR,
       },
     });
@@ -151,123 +211,132 @@ exports.checkout = async (req, res) => {
 // ── POST /api/v1/subscription/verify ─────────────────────────────────────────
 exports.verifyPayment = async (req, res) => {
   try {
-    if (!req.user) {
-      req.user = { id: req.body?.user_id || 'usr_guest_verify', email: req.body?.email || 'guest@enxmoney.com', name: 'Valued Customer' };
-    }
-    const order_id = req.body.order_id || req.body.orderId || req.body.razorpay_order_id;
-    const payment_id = req.body.payment_id || req.body.paymentId || req.body.razorpay_payment_id;
-    const signature = req.body.signature || req.body.razorpay_signature;
-    const plan_id = req.body.plan_id || req.body.planId;
-    const billing_cycle = (req.body.billing_cycle || req.body.billingCycle || 'MONTHLY').toUpperCase();
-
-    if (!order_id || !payment_id) {
-      return res.status(400).json({ success: false, verified: false, message: 'order_id and payment_id are required' });
+    if (!req.user?.id) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required'
+      });
     }
 
-    // Verify signature
-    const isValid = razorpayService.verifyPaymentSignature(order_id, payment_id, signature);
-    if (!isValid) {
-      await paymentModel.updatePaymentStatus(order_id, 'FAILED', { failure_reason: 'Invalid signature' });
-      return res.status(400).json({ success: false, verified: false, message: 'Payment signature verification failed' });
+    const body = req.body || {};
+
+    const orderId =
+      body.order_id || body.orderId || body.razorpay_order_id;
+
+    const paymentId =
+      body.payment_id || body.paymentId || body.razorpay_payment_id;
+
+    const signature = body.signature || body.razorpay_signature;
+
+    if (![orderId, paymentId, signature].every(
+      v => typeof v === 'string' && v.length > 0
+    )) {
+      return res.status(400).json({
+        success: false,
+        message: 'Required payment details missing'
+      });
     }
 
-    // Check payment capture status if live Razorpay instance exists
-    try {
-      const paymentInfo = await razorpayService.fetchPayment(payment_id);
-      if (paymentInfo && paymentInfo.status && paymentInfo.status !== 'captured' && paymentInfo.status !== 'authorized') {
-        await paymentModel.updatePaymentStatus(order_id, 'FAILED', { failure_reason: `Payment status is ${paymentInfo.status}` });
+    const payment = await paymentModel.getPaymentByOrderId(orderId);
+
+    if (!payment || payment.user_id !== req.user.id) {
+      return res.status(404).json({
+        success: false,
+        message: 'Payment order not found'
+      });
+    }
+
+    const requestedPlan = body.plan_id || body.planId;
+    const requestedCycle = body.billing_cycle || body.billingCycle;
+
+    if (
+      (requestedPlan && requestedPlan !== payment.plan_id) ||
+      (requestedCycle && String(requestedCycle).toUpperCase() !==
+        payment.billing_cycle)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Purchased plan or billing cycle mismatch'
+      });
+    }
+
+    if (!razorpayService.verifyPaymentSignature(
+      orderId, paymentId, signature
+    )) {
+      return res.status(400).json({
+        success: false,
+        verified: false,
+        message: 'Payment signature verification failed'
+      });
+    }
+
+    let capturedPayment;
+
+    if (razorpayService.IS_SIMULATOR) {
+      if (!orderId.startsWith('order_sim_') ||
+          !paymentId.startsWith('pay_sim_')) {
         return res.status(400).json({
           success: false,
-          verified: false,
-          status: paymentInfo.status,
-          message: 'Payment was not completed. No changes were made to your subscription.',
+          message: 'Invalid simulator payment'
         });
       }
-    } catch (fetchErr) {
-      console.warn('[Subscription] fetchPayment check warning:', fetchErr.message);
-    }
 
-    // Update payment record
-    const paymentRecord = await paymentModel.updatePaymentStatus(order_id, 'SUCCESS', {
-      payment_id, signature, method: req.body.method || 'razorpay',
-    });
-
-    // Calculate subscription period
-    const now = new Date();
-    const periodEnd = new Date(now);
-    if (billing_cycle === 'YEARLY') {
-      periodEnd.setFullYear(periodEnd.getFullYear() + 1);
+      capturedPayment = {
+        id: paymentId,
+        order_id: orderId,
+        amount: Math.round(Number(payment.amount) * 100),
+        currency: payment.currency,
+        status: 'captured',
+        method: 'simulator'
+      };
     } else {
-      periodEnd.setMonth(periodEnd.getMonth() + 1);
+      capturedPayment = await razorpayService.fetchPayment(paymentId);
     }
 
-    // Cancel any existing active subscription
-    const existing = await subscriptionModel.getUserSubscription(req.user.id);
-    if (existing?.id) {
-      await subscriptionModel.updateSubscription(existing.id, { status: 'CANCELLED' });
-    }
-
-    // Create new active subscription
-    const plan = await subscriptionModel.getPlanById(plan_id);
-    const subscription = await subscriptionModel.createSubscription({
-      user_id: req.user.id,
-      plan_id: plan ? plan.id : (plan_id || 'advanced'),
-      status: 'ACTIVE',
-      billing_cycle,
-      start_date: now,
-      current_period_start: now,
-      current_period_end: periodEnd,
+    const result = await fulfillSubscription({
+      orderId,
+      paymentId,
+      capturedPayment,
+      actorUserId: req.user.id,
+      user: req.user
     });
 
-    // Generate GST invoice
-    const userInfo = req.user;
-    const baseSubtotal = paymentRecord?.amount || (billing_cycle === 'YEARLY' ? plan?.price_yearly : plan?.price_monthly) || 199;
-    const discount = paymentRecord?.discount_amount || 0;
-    const taxable = Math.max(0, baseSubtotal - discount);
-    const taxAmt = Math.round(taxable * 0.18 * 100) / 100;
-    const totalWithTax = Math.round((taxable + taxAmt) * 100) / 100;
+    const entitlements = await subscriptionModel.getEntitlements(
+      req.user.id
+    );
 
-    const invoice = await invoiceModel.createInvoice({
-      user_id: req.user.id,
-      subscription_id: subscription.id,
-      payment_id: paymentRecord?.id || payment_id,
-      plan_name: plan?.display_name || plan_id || 'Business Suite',
-      billing_cycle,
-      subtotal: baseSubtotal,
-      discount: discount,
-      tax_amount: taxAmt,
-      total: totalWithTax,
-      billing_name: userInfo.name || userInfo.email,
-      billing_email: userInfo.email,
-    });
-
-    // Unlock corresponding feature entitlements
-    const entitlementsData = await subscriptionModel.getEntitlements(req.user.id);
-    const receiptId = invoice?.invoice_number || `REC-${Date.now()}`;
-
-    return res.status(200).json({
+    return res.json({
       success: true,
-      message: `🎉 ${plan?.display_name || 'Business Suite'} activated successfully!`,
+      message: 'Subscription payment verified successfully',
       data: {
         verified: true,
-        receipt_id: receiptId,
-        receiptId: receiptId,
-        order_id: order_id,
-        payment_id: payment_id,
-        subscription,
-        invoice,
+        receipt_id: result.invoice.invoice_number,
+        receiptId: result.invoice.invoice_number,
+        order_id: orderId,
+        payment_id: paymentId,
+        subscription: result.subscription,
+        invoice: result.invoice,
+        idempotent: result.idempotent,
         merchant_name: 'ENX Money',
         business_name: 'ENX Money',
-        entitlements: entitlementsData.entitlements,
-      },
+        entitlements: entitlements.entitlements,
+        _simulated: razorpayService.IS_SIMULATOR
+      }
     });
   } catch (err) {
-    console.error('[Subscription] verifyPayment error:', err);
-    return res.status(500).json({ success: false, message: 'Payment verification failed', error: err.message });
+    console.error('[Subscription] Verification failed:', err.message);
+
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      verified: false,
+      message: err.statusCode
+        ? err.message
+        : 'Payment verification failed'
+    });
   }
 };
 
-// ── POST /api/v1/subscription/cancel ─────────────────────────────────────────
+// Subscription cancellation
 exports.cancelSubscription = async (req, res) => {
   try {
     if (!req.user) return res.status(401).json({ success: false, message: 'Authentication required' });
@@ -275,7 +344,9 @@ exports.cancelSubscription = async (req, res) => {
     if (!sub?.id) return res.status(404).json({ success: false, message: 'No active subscription found' });
 
     await subscriptionModel.updateSubscription(sub.id, {
-      cancel_at_period_end: true, auto_renew: false,
+      cancel_at_period_end: true,
+      auto_renew: false,
+      downgrade_to_plan_id: null,
     });
     return res.json({
       success: true,
@@ -295,7 +366,9 @@ exports.reactivateSubscription = async (req, res) => {
     if (!sub?.id) return res.status(404).json({ success: false, message: 'No subscription found' });
 
     await subscriptionModel.updateSubscription(sub.id, {
-      cancel_at_period_end: false, auto_renew: true, status: 'ACTIVE',
+      cancel_at_period_end: false,
+      auto_renew: false,
+      downgrade_to_plan_id: null,
     });
     return res.json({ success: true, data: { message: 'Subscription reactivated successfully' } });
   } catch (err) {
@@ -342,18 +415,38 @@ exports.downgradeSubscription = async (req, res) => {
     const newPlan = await subscriptionModel.getPlanById(plan_id);
     if (!newPlan) return res.status(404).json({ success: false, message: 'Plan not found' });
 
-    // Schedule downgrade at period end
+    if (Number(newPlan.sort_order) >=
+        Number(sub.plan?.sort_order)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Target plan must be a lower tier'
+      });
+    }
+
+    if (newPlan.name !== 'FREE') {
+      return res.json({
+        success: true,
+        data: {
+          message: 'Paid downgrade requires a verified checkout',
+          plan: newPlan,
+          checkout_required: true
+        }
+      });
+    }
+
     await subscriptionModel.updateSubscription(sub.id, {
-      downgrade_to_plan_id: plan_id, cancel_at_period_end: false,
+      downgrade_to_plan_id: newPlan.id,
+      cancel_at_period_end: true,
+      auto_renew: false
     });
 
     return res.json({
       success: true,
       data: {
-        message: `Downgrade to ${newPlan.display_name} scheduled at period end`,
+        message: 'Downgrade to Free scheduled at period end',
         effective_date: sub.current_period_end,
-        new_plan: newPlan,
-      },
+        new_plan: newPlan
+      }
     });
   } catch (err) {
     console.error('[Subscription] downgrade error:', err);
@@ -438,122 +531,143 @@ exports.validateCoupon = async (req, res) => {
 exports.subscriptionWebhook = async (req, res) => {
   try {
     const signature = req.headers['x-razorpay-signature'];
-    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || process.env.RAZORPAY_KEY_SECRET || '';
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
 
-    // Verify signature if provided and not simulator
-    if (!razorpayService.IS_SIMULATOR && webhookSecret && signature) {
-      const rawBody = JSON.stringify(req.body);
-      const isValid = razorpayService.verifyWebhookSignature(rawBody, signature, webhookSecret);
-      if (!isValid) {
-        return res.status(400).json({ success: false, message: 'Invalid webhook signature' });
-      }
-    }
-
-    const event = req.body?.event || 'payment.captured';
-    const paymentEntity = req.body?.payload?.payment?.entity;
-
-    const orderId = paymentEntity?.order_id || req.body?.order_id || req.body?.orderId;
-    const paymentId = paymentEntity?.id || req.body?.payment_id || req.body?.paymentId || `pay_wh_${Date.now()}`;
-    const paymentMethod = paymentEntity?.method || req.body?.method || req.body?.payment_method || 'upi';
-
-    // Handle payment failure event
-    if (event === 'payment.failed') {
-      if (orderId) {
-        await paymentModel.updatePaymentStatus(orderId, 'FAILED', {
-          failure_reason: paymentEntity?.error_description || req.body?.failure_reason || 'Payment failed',
-        });
-      }
-      return res.json({ success: true, message: 'Payment marked as failed', received: true });
-    }
-
-    // Handle capture / success events
-    let paymentRecord = orderId ? await paymentModel.getPaymentByOrderId(orderId) : null;
-    let userId = paymentEntity?.notes?.user_id || req.body?.user_id || paymentRecord?.user_id;
-    let planId = paymentEntity?.notes?.plan_id || req.body?.plan_id || paymentRecord?.plan_id;
-    let billingCycle = paymentEntity?.notes?.billing_cycle || req.body?.billing_cycle || paymentRecord?.billing_cycle || 'MONTHLY';
-
-    if (orderId) {
-      paymentRecord = await paymentModel.updatePaymentStatus(orderId, 'SUCCESS', {
-        payment_id: paymentId,
-        method: paymentMethod,
+    if (!secret || !signature || !req.rawBody ||
+        !razorpayService.verifyWebhookSignature(
+          req.rawBody, signature, secret
+        )) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid webhook signature'
       });
     }
 
-    if (!userId || !planId) {
-      // If order not yet linked or simulated standalone webhook call
+    const event = req.body?.event;
+
+    if (!['payment.captured', 'payment.failed'].includes(event)) {
       return res.json({
         success: true,
         received: true,
-        message: 'Payment captured (no linked user/plan for auto-activation)',
+        ignored: true
       });
     }
 
-    // Ensure plans are seeded
-    await subscriptionModel.seedDefaultPlans();
-    let plan = await subscriptionModel.getPlanById(planId);
-    if (!plan) plan = await subscriptionModel.getPlanByName(planId);
+    const entity = req.body?.payload?.payment?.entity;
 
-    // Cancel existing active subscription
-    const existing = await subscriptionModel.getUserSubscription(userId);
-    if (existing?.id) {
-      await subscriptionModel.updateSubscription(existing.id, { status: 'CANCELLED' });
+    if (!entity?.order_id || !entity?.id) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid payment event'
+      });
     }
 
-    // Calculate subscription period
-    const now = new Date();
-    const periodEnd = new Date(now);
-    if (billingCycle === 'YEARLY') {
-      periodEnd.setFullYear(periodEnd.getFullYear() + 1);
-    } else {
-      periodEnd.setMonth(periodEnd.getMonth() + 1);
+    if (!isConnected() && !razorpayService.IS_SIMULATOR) {
+      return res.status(503).json({
+        success: false,
+        message: 'Payment database unavailable'
+      });
     }
 
-    // Instantly activate subscription to purchased tier
-    const subscription = await subscriptionModel.createSubscription({
-      user_id: userId,
-      plan_id: plan ? plan.id : planId,
-      status: 'ACTIVE',
-      billing_cycle: billingCycle,
-      start_date: now,
-      current_period_start: now,
-      current_period_end: periodEnd,
+    const payment = await paymentModel.getPaymentByOrderId(
+      entity.order_id
+    );
+
+    // Other non-subscription payments do not activate subscriptions.
+    if (!payment) {
+      return res.json({
+        success: true,
+        received: true,
+        ignored: true
+      });
+    }
+
+    if (razorpayService.IS_SIMULATOR &&
+        (!entity.order_id.startsWith('order_sim_') ||
+         !entity.id.startsWith('pay_sim_'))) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid simulator payment event'
+      });
+    }
+
+    if (event === 'payment.failed') {
+      if (entity.status !== 'failed') {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid failed payment status'
+        });
+      }
+
+      await withSubscriptionTransaction(async () => {
+        let current;
+
+        if (isConnected()) {
+          [current] = await query(
+            'SELECT * FROM subscription_payments WHERE order_id = ? FOR UPDATE',
+            [entity.order_id]
+          );
+        } else {
+          current = await paymentModel.getPaymentByOrderId(
+            entity.order_id
+          );
+        }
+
+        if (current &&
+            ['CREATED', 'PENDING'].includes(current.status)) {
+          await paymentModel.updatePaymentStatus(
+            entity.order_id,
+            'FAILED',
+            { failure_reason: 'Gateway payment failed' }
+          );
+        }
+      });
+
+      return res.json({
+        success: true,
+        received: true
+      });
+    }
+
+    const result = await fulfillSubscription({
+      orderId: entity.order_id,
+      paymentId: entity.id,
+      capturedPayment: entity
     });
 
-    // Create GST Tax Invoice
-    const invoice = await invoiceModel.createInvoice({
-      user_id: userId,
-      subscription_id: subscription.id,
-      payment_id: paymentRecord?.id || paymentId,
-      plan_name: plan?.display_name || planId,
-      billing_cycle: billingCycle,
-      subtotal: paymentRecord?.amount || (billingCycle === 'YEARLY' ? plan?.price_yearly : plan?.price_monthly) || 199,
-      discount: paymentRecord?.discount_amount || 0,
-      billing_name: req.body?.billing_name || req.user?.name || req.user?.email || 'Valued Customer',
-      billing_email: req.body?.billing_email || req.user?.email || '',
-    });
+    const entitlements = await subscriptionModel.getEntitlements(
+      payment.user_id
+    );
 
-    // Unlock corresponding feature entitlements
-    const entitlements = await subscriptionModel.getEntitlements(userId);
+    const plan = await subscriptionModel.getPlanById(
+      payment.plan_id
+    );
 
-    console.log(`[Subscription Webhook] Successfully activated ${plan?.display_name} for user ${userId}. Routed to: ${SETTLEMENT_CONFIG.BENEFICIARY_NAME} (${SETTLEMENT_CONFIG.BANK_NAME})`);
-
-    return res.status(200).json({
+    return res.json({
       success: true,
-      message: `🎉 Subscription activated! Welcome to ${plan?.display_name || 'Plan'}.`,
+      received: true,
       data: {
         activated: true,
         plan_name: plan?.display_name,
         plan_tier: plan?.name,
-        status: 'ACTIVE',
-        subscription,
-        invoice,
+        status: result.subscription.status,
+        subscription: result.subscription,
+        invoice: result.invoice,
+        idempotent: result.idempotent,
         merchant_name: 'ENX Money',
         entitlements: entitlements.entitlements,
-      },
+        _simulated: razorpayService.IS_SIMULATOR
+      }
     });
   } catch (err) {
-    console.error('[Subscription] subscriptionWebhook error:', err);
-    return res.status(500).json({ success: false, message: 'Webhook processing failed', error: err.message });
+    console.error('[Subscription] Webhook failed:', err.message);
+
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.statusCode
+        ? err.message
+        : 'Webhook processing failed'
+    });
   }
 };
 
@@ -562,15 +676,17 @@ exports.razorpayWebhook = exports.subscriptionWebhook;
 // ── GET /api/v1/subscription/invoices/:id/pdf ────────────────────────────────
 exports.downloadInvoicePdf = async (req, res) => {
   try {
-    const invoiceId = req.params.id;
-    let invoice = null;
-
-    if (!isConnected()) {
-      invoice = inMemoryStore.subscriptionInvoices.get(invoiceId);
-    } else {
-      const [row] = await query('SELECT * FROM subscription_invoices WHERE id = ?', [invoiceId]);
-      invoice = row || null;
+    if (!req.user || !req.user.id) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required'
+      });
     }
+
+    const invoiceId = req.params.id;
+    const invoice = await invoiceModel.getInvoiceById(
+      invoiceId, req.user.id
+    );
 
     if (!invoice) {
       return res.status(404).json({ success: false, message: 'Subscription invoice not found' });

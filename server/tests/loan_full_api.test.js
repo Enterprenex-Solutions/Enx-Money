@@ -13,6 +13,17 @@ describe('Full Loan EMI Management Backend APIs', () => {
   let recordedPaymentId = '';
 
   beforeAll(() => {
+    // Keep EMI classification deterministic regardless of execution date.
+    jest.useFakeTimers({
+      doNotFake: [
+        'hrtime', 'nextTick', 'performance', 'queueMicrotask',
+        'setImmediate', 'clearImmediate',
+        'setInterval', 'clearInterval',
+        'setTimeout', 'clearTimeout'
+      ]
+    });
+    jest.setSystemTime(new Date('2026-09-15T12:00:00Z'));
+
     tokenA = TokenService.signAccessToken({
       id: userA,
       email: 'userA@enxmoney.com',
@@ -26,6 +37,10 @@ describe('Full Loan EMI Management Backend APIs', () => {
       name: 'User B',
       status: 'ACTIVE',
     });
+  });
+
+  afterAll(() => {
+    jest.useRealTimers();
   });
 
   describe('1. Loan CRUD APIs', () => {
@@ -227,6 +242,42 @@ describe('Full Loan EMI Management Backend APIs', () => {
       expect(summary.numberPendingEmis).toBe(11);
       expect(summary.numberOverdueEmis).toBe(0);
       expect(summary.completionPercentage).toBeGreaterThan(0);
+    });
+  });
+
+  describe('Overdue EMI regression coverage', () => {
+    it('should distinguish paid, pending and overdue EMIs as time advances', async () => {
+      jest.setSystemTime(new Date('2026-12-09T12:00:00Z'));
+
+      try {
+        const freshToken = TokenService.signAccessToken({
+          id: userA,
+          email: 'userA@enxmoney.com',
+          name: 'User A',
+          status: 'ACTIVE',
+        });
+
+        const res = await request(app)
+          .get(`/api/loans/${createdLoanId}/summary`)
+          .set('Authorization', `Bearer ${freshToken}`);
+
+        expect(res.statusCode).toBe(200);
+        const summary = res.body.data;
+
+        expect(summary.numberPaidEmis).toBe(1);
+        expect(summary.numberPendingEmis).toBe(9);
+        expect(summary.numberOverdueEmis).toBe(2);
+        expect(summary.totalEmis).toBe(12);
+        expect(summary.nextEmi.isOverdue).toBe(true);
+
+        expect(
+          summary.numberPaidEmis +
+          summary.numberPendingEmis +
+          summary.numberOverdueEmis
+        ).toBe(summary.totalEmis);
+      } finally {
+        jest.setSystemTime(new Date('2026-09-15T12:00:00Z'));
+      }
     });
   });
 

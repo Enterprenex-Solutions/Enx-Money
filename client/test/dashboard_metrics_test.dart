@@ -52,7 +52,7 @@ void main() {
       expect(metrics.netProfit, equals(45000.0));
     });
 
-    test('4. Bank ledger fallback activates when inflow and outflow are 0 but bank accounts exist', () {
+    test('4. Bank ledger remains separate from business cash flow', () {
       final json = {
         'totalInflow': 0.0,
         'totalOutflow': 0.0,
@@ -62,7 +62,8 @@ void main() {
       };
 
       final metrics = DashboardMetrics.fromJson(json);
-      expect(metrics.totalBusinessBalance, equals(75000.0));
+      expect(metrics.totalBusinessBalance, equals(0.0));
+      expect(metrics.bankLedgerTotal, equals(75000.0));
     });
   });
 }

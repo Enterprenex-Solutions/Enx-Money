@@ -589,7 +589,8 @@ class _LoanPortfolioTrackerCardState extends State<LoanPortfolioTrackerCard> wit
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
+                  Expanded(
+                    child: Row(
                     children: [
                       Icon(
                         Icons.history_rounded,
@@ -597,12 +598,14 @@ class _LoanPortfolioTrackerCardState extends State<LoanPortfolioTrackerCard> wit
                         color: vibrantBlueAccent,
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        'Payment History / Repayment Schedule',
-                        style: TextStyle(
-                          color: textColor,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                      Flexible(
+                        child: Text(
+                          'Payment History / Repayment Schedule',
+                          style: TextStyle(
+                            color: textColor,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -623,6 +626,7 @@ class _LoanPortfolioTrackerCardState extends State<LoanPortfolioTrackerCard> wit
                           ),
                         ),
                     ],
+                    ),
                   ),
                   AnimatedRotation(
                     turns: _isAccordionExpanded ? 0.5 : 0.0,
@@ -988,7 +992,8 @@ class _RepaymentPaymentModalSheetState extends State<_RepaymentPaymentModalSheet
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
+                Expanded(
+                  child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
@@ -1005,6 +1010,7 @@ class _RepaymentPaymentModalSheetState extends State<_RepaymentPaymentModalSheet
                       style: TextStyle(color: subtext, fontSize: 12),
                     ),
                   ],
+                  ),
                 ),
                 IconButton(
                   icon: Icon(Icons.close_rounded, color: subtext, size: 22),
@@ -1206,12 +1212,15 @@ class _RepaymentPaymentModalSheetState extends State<_RepaymentPaymentModalSheet
               children: [
                 const Icon(Icons.lock_outline_rounded, size: 14, color: Color(0xFF10B981)),
                 const SizedBox(width: 6),
-                Text(
-                  'Secured by Razorpay & Cashfree (256-Bit SSL)',
-                  style: TextStyle(
-                    color: subtext,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
+                Flexible(
+                  child: Text(
+                    'Secured by Razorpay & Cashfree (256-Bit SSL)',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: subtext,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ],

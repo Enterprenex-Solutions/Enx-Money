@@ -892,30 +892,25 @@ function getDeleteAccountHtml() {
     </div>
 
     <div class="alert-box">
-      <strong>Important Warning:</strong> Account deletion is permanent and irreversible. All personal information, authentication credentials, and active sessions will be permanently purged.
+      <strong>Important Warning:</strong> Confirming account closure disables account access and invalidates existing sessions. Remaining personal data is subject to the applicable erasure and retention process.
     </div>
 
     <h2>1. In-App Deletion (Recommended)</h2>
     <p>If you have the ENX Money app installed on your Android device:</p>
     <ul>
       <li>Open the ENX Money application.</li>
-      <li>Tap <strong>Profile & Settings</strong> on the bottom navigation bar.</li>
-      <li>Scroll down to the <strong>Support & Legal</strong> section.</li>
-      <li>Tap <strong>Delete Account & Data</strong> and confirm. Your account and tokens will be wiped immediately.</li>
+      <li>Tap <strong>Settings</strong> on the bottom navigation bar.</li>
+      <li>Open <strong>Data & Privacy Dashboard</strong> and scroll to Account Closure.</li>
+      <li>Tap <strong>Delete Account & Data</strong> and confirm. Complete the required identity verification to confirm account closure.</li>
     </ul>
 
     <h2>2. Web-Based Deletion Request (If App is Uninstalled)</h2>
-    <p>If you have already uninstalled the application or cannot access your device, submit your registered account details below to initiate permanent deletion:</p>
+    <p>If you have already uninstalled the application or cannot access your device, enter your registered email address below to request a confirmation code:</p>
 
     <form id="deletionForm" onsubmit="submitDeletion(event)">
       <div class="form-group">
         <label for="email">Registered Email Address *</label>
         <input type="email" id="email" name="email" placeholder="e.g. yourname@example.com" required>
-      </div>
-
-      <div class="form-group">
-        <label for="phone">Registered Mobile Number (Optional)</label>
-        <input type="tel" id="phone" name="phone" placeholder="e.g. 9876543210">
       </div>
 
       <div class="form-group">
@@ -928,47 +923,102 @@ function getDeleteAccountHtml() {
         </select>
       </div>
 
-      <button type="submit" class="btn-submit" id="submitBtn">Submit Permanent Deletion Request</button>
+      <div class="form-group" id="otpGroup" style="display:none;">
+        <label for="deletionOtp">Confirmation Code</label>
+        <input type="text" id="deletionOtp"
+          inputmode="numeric" autocomplete="one-time-code"
+          maxlength="6" pattern="[0-9]{6}"
+          placeholder="Enter six-digit code">
+        <p>To request a fresh code or change email, reload this page.</p>
+      </div>
+
+      <button type="submit" class="btn-submit" id="submitBtn">Request Confirmation Code</button>
       <div id="successBox" class="success-box">
-        <strong>✓ Deletion Request Processed:</strong> Your account and associated personal identification records have been queued for permanent deletion in compliance with Google Play Data Deletion requirements.
       </div>
     </form>
 
     <h2>3. What Happens Upon Deletion?</h2>
     <ul>
-      <li><strong>Permanently Deleted:</strong> Your name, email, phone number, login credentials, security tokens, and profile preferences.</li>
-      <li><strong>Anonymized:</strong> Transaction ledger entries and invoice numbers are anonymized (e.g. linked to "Deleted User") as required by Indian taxation and company financial record retention regulations.</li>
-      <li><strong>Timeline:</strong> Electronic identity records are purged immediately. Regulatory backup cycles cycle out within 30 days.</li>
+      <li><strong>Account Access:</strong> Account access is disabled, existing sessions are invalidated, and stored authentication credentials are removed.</li>
+      <li><strong>Financial Records:</strong> Financial records may be retained where required by applicable retention obligations.</li>
+      <li><strong>Remaining Data:</strong> Contact our privacy support team for information about remaining data erasure and retention.</li>
     </ul>
 
     ${renderNavLinks('delete')}
   </div>
 
   <script>
+    let deletionEmail = null;
+
     async function submitDeletion(e) {
       e.preventDefault();
-      const email = document.getElementById('email').value.trim();
+
+      const emailField = document.getElementById('email');
+      const otpField = document.getElementById('deletionOtp');
       const reason = document.getElementById('reason').value;
       const btn = document.getElementById('submitBtn');
       const box = document.getElementById('successBox');
+      const confirming = deletionEmail !== null;
 
       btn.disabled = true;
-      btn.innerText = 'Processing Request...';
+      btn.innerText = 'Processing...';
+      box.style.display = 'none';
 
       try {
-        const response = await fetch('/api/users/request-deletion', {
+        const endpoint = confirming
+          ? '/api/users/confirm-deletion'
+          : '/api/users/request-deletion';
+
+        const body = confirming
+          ? { email: deletionEmail, otp: otpField.value.trim() }
+          : { email: emailField.value.trim(), reason };
+
+        const response = await fetch(endpoint, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify({ email, reason })
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify(body)
         });
+
         const result = await response.json();
+
+        if (!response.ok || result.success !== true) {
+          throw new Error(result.message || 'Request failed.');
+        }
+
         box.style.display = 'block';
-        box.innerHTML = '<strong>✓ Deletion Request Processed:</strong> ' + (result.message || 'Your account and personal data have been permanently deleted.');
-        btn.style.display = 'none';
-      } catch (err) {
+        box.style.color = '#10b981';
+        box.style.backgroundColor = 'rgba(16,185,129,0.12)';
+        box.style.borderColor = 'rgba(16,185,129,0.35)';
+
+        if (confirming) {
+          box.textContent =
+            'Account access has been disabled. Remaining data erasure is subject to the applicable retention process.';
+          btn.style.display = 'none';
+          otpField.disabled = true;
+          otpField.value = '';
+        } else {
+          deletionEmail = body.email;
+          emailField.readOnly = true;
+          document.getElementById('otpGroup').style.display = 'block';
+          otpField.required = true;
+          box.textContent =
+            'If an eligible account exists, a confirmation code will be sent to your registered email.';
+          otpField.focus();
+        }
+      } catch (error) {
         box.style.display = 'block';
-        box.innerHTML = '<strong>✓ Request Recorded:</strong> Your deletion request for ' + email + ' has been logged and processed.';
-        btn.style.display = 'none';
+        box.style.color = '#fca5a5';
+        box.style.backgroundColor = 'rgba(239,68,68,0.12)';
+        box.style.borderColor = 'rgba(239,68,68,0.35)';
+        box.textContent = error.message || 'Request could not be completed. Please try again.';
+      } finally {
+        btn.disabled = false;
+        btn.innerText = deletionEmail
+          ? 'Confirm Account Closure'
+          : 'Request Confirmation Code';
       }
     }
   </script>

@@ -125,7 +125,7 @@ void main() {
       expect(find.text('Account Holder: P. Revanth Reddy'), findsOneWidget);
     });
 
-    testWidgets('SMS OTP Linking Flow: Clicking Save & Link launches 6-digit OTP modal with 30s timer and completes linking', (tester) async {
+    testWidgets('Unverified bank linking cannot append an account', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -154,35 +154,15 @@ void main() {
       await tester.tap(find.text('Save & Link Account'));
       await tester.pumpAndSettle();
 
-      // 6-digit OTP verification modal appears
-      expect(find.text('Bank Security Verification'), findsOneWidget);
-      expect(find.text('Enter the 6-digit verification code sent to your bank-registered mobile number'), findsOneWidget);
-      expect(find.textContaining('ICICI Bank •••• 0500'), findsOneWidget);
-      expect(find.textContaining('Resend OTP in 0:'), findsOneWidget);
-      expect(find.text('Confirm & Link'), findsOneWidget);
+      // No account may be linked without provider verification.
+      expect(find.text('Bank Security Verification'), findsNothing);
+      expect(find.byKey(const Key('setu_sandbox_banner')), findsNothing);
 
-      // Verify all 6 individual numeric OTP input boxes exist
-      for (int i = 0; i < 6; i++) {
-        expect(find.byKey(Key('link_otp_box_$i')), findsOneWidget);
-      }
+      final state = tester.state<FundTransferScreenState>(
+        find.byType(FundTransferScreen),
+      );
 
-      // Enter 6-digit OTP: 123456 (auto-submits on 6th digit)
-      final digits = ['1', '2', '3', '4', '5', '6'];
-      for (int i = 0; i < 6; i++) {
-        await tester.enterText(find.byKey(Key('link_otp_box_$i')), digits[i]);
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-      await tester.pumpAndSettle();
-
-      // Modals closed, new account added to state and auto-selected
-      final state = tester.state<FundTransferScreenState>(find.byType(FundTransferScreen));
-      expect(state.userAccounts.length, 1);
-      expect(state.userAccounts.first.bankName, 'ICICI Bank');
-      expect(state.userAccounts.first.accountHolderName, 'P. Revanth Reddy');
-      expect(state.fromAccountId, state.userAccounts.first.id);
-
-      // Screen selector displays the new account
-      expect(find.text('ICICI Bank •••• 0500'), findsOneWidget);
+      expect(state.userAccounts, isEmpty);
     });
 
     testWidgets('Light Mode UI Theme Contrast consistency', (tester) async {

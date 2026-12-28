@@ -81,7 +81,7 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.surface,
+        fillColor: const Color(0xFF1E293B),
         contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
         // Placeholder text — readable mid-tone grey in dark mode (#94A3B8)
         hintStyle: AppTypography.bodyMedium.copyWith(color: const Color(0xFF94A3B8)),
@@ -178,6 +178,17 @@ class AppTheme {
           textStyle: AppTypography.labelLarge.copyWith(
             fontWeight: FontWeight.w700,
           ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.brandBlue,
+          side: const BorderSide(color: AppColors.brandBorder, width: 1.5),
+          minimumSize: const Size(64, AppDimensions.buttonHeight),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
+          ),
+          textStyle: AppTypography.labelLarge,
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(

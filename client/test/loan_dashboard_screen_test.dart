@@ -149,8 +149,8 @@ void main() {
 
     // Verify Status Badges
     expect(find.text('OVERDUE'), findsOneWidget);
-    expect(find.text('COMPLETED'), findsOneWidget);
-    expect(find.text('PENDING'), findsWidgets);
+    expect(find.text('SETTLED'), findsOneWidget);
+    expect(find.text('ACTIVE'), findsWidgets);
   });
 
   testWidgets('Filtering tabs filters loans accurately', (WidgetTester tester) async {
@@ -198,10 +198,10 @@ void main() {
     await tester.pumpAndSettle();
 
     // Tap first 'Pay EMI' button
-    await tester.tap(find.text('Pay EMI').first);
+    await tester.tap(find.text('Pay EMI Now').first);
     await tester.pumpAndSettle();
 
-    expect(find.text('PAY MONTHLY EMI'), findsOneWidget);
-    expect(find.text('AUTO-DEBIT READY'), findsOneWidget);
+    expect(find.text('Loan Repayment'), findsOneWidget);
+    expect(find.text('SELECT PAYMENT TYPE'), findsOneWidget);
   });
 }

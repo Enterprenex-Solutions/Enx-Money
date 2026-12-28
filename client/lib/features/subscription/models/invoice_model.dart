@@ -1,3 +1,4 @@
+import 'subscription_json.dart';
 // ENX Money — Subscription Invoice Model
 class SubscriptionInvoice {
   final String id;
@@ -38,11 +39,11 @@ class SubscriptionInvoice {
       invoiceNumber: json['invoice_number'] as String? ?? '',
       planName: json['plan_name'] as String? ?? '',
       billingCycle: json['billing_cycle'] as String? ?? 'MONTHLY',
-      subtotal: (json['subtotal'] as num?)?.toDouble() ?? 0,
-      discount: (json['discount'] as num?)?.toDouble() ?? 0,
-      taxRate: (json['tax_rate'] as num?)?.toDouble() ?? 18,
-      taxAmount: (json['tax_amount'] as num?)?.toDouble() ?? 0,
-      total: (json['total'] as num?)?.toDouble() ?? 0,
+      subtotal: subscriptionDecimal(json['subtotal']) ?? 0,
+      discount: subscriptionDecimal(json['discount']) ?? 0,
+      taxRate: subscriptionDecimal(json['tax_rate']) ?? 18,
+      taxAmount: subscriptionDecimal(json['tax_amount']) ?? 0,
+      total: subscriptionDecimal(json['total']) ?? 0,
       currency: json['currency'] as String? ?? 'INR',
       status: json['status'] as String? ?? 'PAID',
       invoiceDate: json['invoice_date'] != null

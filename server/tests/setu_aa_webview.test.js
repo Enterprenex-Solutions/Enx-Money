@@ -1,48 +1,61 @@
 const request = require('supertest');
 const app = require('../src/app');
+const TokenService = require('../src/services/token.service');
+const FinanceProfileModel = require('../src/models/financeProfile.model');
 
-describe('Setu Account Aggregator Pre-built Webview Flow', () => {
-  it('1. POST /api/v1/bank/initiate-consent should return redirectUrl and consentId', async () => {
-    const res = await request(app)
-      .post('/api/v1/bank/initiate-consent')
-      .send({
-        phone: '9876543210',
-        redirectUrl: 'enxmoney://bank-success',
+describe('Bank provider security regression', () => {
+  const endpoints = [
+    ['post', '/api/v1/bank/initiate-consent'],
+    ['post', '/api/v1/bank/complete-consent'],
+    ['get', '/api/v1/bank/setu-webview'],
+    ['post', '/api/v1/bank/send-otp'],
+    ['post', '/api/v1/bank/verify-otp'],
+  ];
+
+  afterEach(() => jest.restoreAllMocks());
+
+  test.each(endpoints)(
+    'Rejects unauthenticated %s %s',
+    async (method, endpoint) => {
+      const res = await request(app)[method](endpoint);
+      expect(res.status).toBe(401);
+    }
+  );
+
+  test.each(endpoints)(
+    'Blocks unverified provider operation %s %s',
+    async (method, endpoint) => {
+      jest.spyOn(TokenService, 'verifyAccessToken')
+        .mockResolvedValue({
+          sub: 'qa-bank-user',
+          role: 'user',
+        });
+
+      const res = await request(app)[method](endpoint)
+        .set('Authorization', 'Bearer qa-bank-token');
+
+      expect(res.status).toBe(501);
+      expect(res.body.success).toBe(false);
+    }
+  );
+
+  test('Unverified consent cannot create a bank account', async () => {
+    jest.spyOn(TokenService, 'verifyAccessToken')
+      .mockResolvedValue({
+        sub: 'qa-bank-user',
+        role: 'user',
       });
 
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
-    expect(res.body.data).toBeDefined();
-    expect(res.body.data.consentId).toBeDefined();
-    expect(res.body.data.redirectUrl).toBeDefined();
-    expect(res.body.data.redirectUrl).toContain('/api/v1/bank/setu-webview');
-  });
+    const createAccount = jest.spyOn(
+      FinanceProfileModel, 'createAccount'
+    );
 
-  it('2. GET /api/v1/bank/setu-webview should render the automated Setu AA Webview page', async () => {
-    const res = await request(app)
-      .get('/api/v1/bank/setu-webview?consentId=test_cst_123&phone=9876543210&redirectUrl=enxmoney://bank-success');
-
-    expect(res.status).toBe(200);
-    expect(res.headers['content-type']).toContain('text/html');
-    expect(res.text).toContain('Setu AA Gateway');
-    expect(res.text).toContain('State Bank of India');
-    expect(res.text).toContain('enxmoney://bank-success');
-  });
-
-  it('3. POST /api/v1/bank/complete-consent should link the bank account and sync state', async () => {
     const res = await request(app)
       .post('/api/v1/bank/complete-consent')
-      .send({
-        consentId: 'test_cst_123',
-        bankName: 'HDFC Bank',
-        accountNumber: 'XXXXXX5892',
-        ifsc: 'HDFC0000456',
-        mode: 'BUSINESS',
-      });
+      .set('Authorization', 'Bearer qa-bank-token')
+      .send({ consentId: 'unverified-qa-consent' });
 
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
-    expect(res.body.data).toBeDefined();
-    expect(res.body.data.bankName).toBe('HDFC Bank');
+    expect(res.status).toBe(501);
+    expect(createAccount).not.toHaveBeenCalled();
   });
 });

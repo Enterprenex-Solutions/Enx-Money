@@ -1,10 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/theme/theme_controller.dart';
 import '../../../../core/widgets/buttons/primary_button.dart';
-import '../../../../core/widgets/inputs/fintech_text_field.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../profile/data/profile_repository.dart';
 import '../../data/finance_mode_repository.dart';
@@ -377,19 +375,10 @@ class _UpiBankLinkingScreenState extends State<UpiBankLinkingScreen> {
                         } catch (_) {
                           newAccount = null;
                         }
-                        newAccount ??= AccountModel(
-                          id: 'acc_${DateTime.now().millisecondsSinceEpoch}',
-                          bankName: bank.name,
-                          accountNumberLast4: last4,
-                          ifsc: ifsc,
-                          accountType: accType,
-                          accountHolderName: holderName,
-                          balance: 25000.0,
-                          vpa: vpa,
-                          isUpiLinked: true,
-                          hasUpiPin: hasPin,
-                          isDefault: true,
-                        );
+                        if (newAccount == null) {
+                          NotificationService.showError('Account linking could not be verified.');
+                          return;
+                        }
 
                         if (mounted) {
                           Navigator.pop(ctx);
@@ -424,19 +413,10 @@ class _UpiBankLinkingScreenState extends State<UpiBankLinkingScreen> {
                               } catch (_) {
                                 newAccount = null;
                               }
-                              newAccount ??= AccountModel(
-                                id: 'acc_${DateTime.now().millisecondsSinceEpoch}',
-                                bankName: bank.name,
-                                accountNumberLast4: last4,
-                                ifsc: ifsc,
-                                accountType: accType,
-                                accountHolderName: holderName,
-                                balance: 25000.0,
-                                vpa: vpa,
-                                isUpiLinked: true,
-                                hasUpiPin: true,
-                                isDefault: true,
-                              );
+                              if (newAccount == null) {
+                                NotificationService.showError('Account linking could not be verified.');
+                                return;
+                              }
                               if (mounted) {
                                 Navigator.pop(ctx);
                                 NotificationService.showSuccess('${bank.name} UPI PIN set & account linked!');
@@ -474,192 +454,7 @@ class _UpiBankLinkingScreenState extends State<UpiBankLinkingScreen> {
     required String accountNumberLast4,
     required VoidCallback onPinConfigured,
   }) {
-    final cardLast6Ctrl = TextEditingController();
-    final expiryMonthCtrl = TextEditingController();
-    final expiryYearCtrl = TextEditingController();
-    final pinCtrl = TextEditingController();
-    final confirmPinCtrl = TextEditingController();
-
-    final isDark = ThemeController().isDarkTheme(context);
-    final modalBg = isDark ? const Color(0xFF1E293B) : const Color(0xFFFFFFFF);
-    final textColor = isDark ? const Color(0xFFFFFFFF) : const Color(0xFF0F172A);
-    final subtextColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-    final borderColor = isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: modalBg,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (pinCtx) {
-        return StatefulBuilder(
-          builder: (context, setPinState) {
-            return SafeArea(
-              child: Padding(
-                padding: EdgeInsets.only(
-                  left: 20,
-                  right: 20,
-                  top: 16,
-                  bottom: MediaQuery.of(pinCtx).viewInsets.bottom + 20,
-                ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Center(
-                        child: Container(
-                          width: 40,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: borderColor,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Set UPI PIN for ${bank.name}',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                              color: textColor,
-                            ),
-                          ),
-                          IconButton(
-                            icon: Icon(Icons.close, color: subtextColor, size: 20),
-                            onPressed: () => Navigator.pop(pinCtx),
-                          ),
-                        ],
-                      ),
-                      Text(
-                        'Enter debit card details for account ending in •••• $accountNumberLast4',
-                        style: TextStyle(fontSize: 12, color: subtextColor),
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Debit Card Input
-                      FintechTextField(
-                        controller: cardLast6Ctrl,
-                        label: 'Last 6 Digits of Debit Card',
-                        hintText: 'e.g. 543210',
-                        keyboardType: TextInputType.number,
-                        maxLength: 6,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(6),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Expiry Date (MM / YY)
-                      Row(
-                        children: [
-                          Expanded(
-                            child: FintechTextField(
-                              controller: expiryMonthCtrl,
-                              label: 'Valid Thru (MM)',
-                              hintText: 'MM (01-12)',
-                              keyboardType: TextInputType.number,
-                              maxLength: 2,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                                LengthLimitingTextInputFormatter(2),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: FintechTextField(
-                              controller: expiryYearCtrl,
-                              label: 'Valid Thru (YY)',
-                              hintText: 'YY (e.g. 29)',
-                              keyboardType: TextInputType.number,
-                              maxLength: 2,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                                LengthLimitingTextInputFormatter(2),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-
-                      // UPI PIN input
-                      FintechTextField(
-                        controller: pinCtrl,
-                        label: 'Set New 4 or 6-Digit UPI PIN',
-                        hintText: '••••••',
-                        obscureText: true,
-                        keyboardType: TextInputType.number,
-                        maxLength: 6,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(6),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Confirm PIN input
-                      FintechTextField(
-                        controller: confirmPinCtrl,
-                        label: 'Confirm UPI PIN',
-                        hintText: '••••••',
-                        obscureText: true,
-                        keyboardType: TextInputType.number,
-                        maxLength: 6,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(6),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-
-                      PrimaryButton(
-                        text: 'Save & Set UPI PIN',
-                        onPressed: () {
-                          final last6 = cardLast6Ctrl.text.trim();
-                          final mm = expiryMonthCtrl.text.trim();
-                          final yy = expiryYearCtrl.text.trim();
-                          final pin = pinCtrl.text.trim();
-                          final confirmPin = confirmPinCtrl.text.trim();
-
-                          if (last6.length != 6) {
-                            NotificationService.showError('Please enter all 6 digits of your debit card');
-                            return;
-                          }
-                          if (mm.isEmpty || yy.isEmpty) {
-                            NotificationService.showError('Please enter valid MM/YY expiry date');
-                            return;
-                          }
-                          if (pin.length < 4 || pin.length > 6) {
-                            NotificationService.showError('UPI PIN must be 4 or 6 digits');
-                            return;
-                          }
-                          if (pin != confirmPin) {
-                            NotificationService.showError('UPI PINs do not match');
-                            return;
-                          }
-
-                          Navigator.pop(pinCtx);
-                          onPinConfigured();
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
+    NotificationService.showError('UPI PIN setup requires an authorized payment provider.');
   }
 
   @override

@@ -151,7 +151,10 @@ async function getUserSubscription(userId) {
     const subs = Array.from(inMemoryStore.subscriptions.values())
       .filter(s => s.user_id === userId)
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-    const active = subs.find(s => ['ACTIVE', 'TRIALING', 'PAST_DUE'].includes(s.status));
+    const active = subs.find(s =>
+      ['ACTIVE', 'TRIALING', 'PAST_DUE'].includes(s.status) &&
+      new Date(s.current_period_end).getTime() > Date.now()
+    );
     if (!active) {
       // Return virtual FREE plan subscription
       const freePlan = await getPlanByName('FREE');
@@ -165,6 +168,7 @@ async function getUserSubscription(userId) {
      FROM subscriptions s
      JOIN subscription_plans sp ON s.plan_id = sp.id
      WHERE s.user_id = ? AND s.status IN ('ACTIVE','TRIALING','PAST_DUE')
+       AND s.current_period_end > NOW()
      ORDER BY s.created_at DESC LIMIT 1`,
     [userId]
   );

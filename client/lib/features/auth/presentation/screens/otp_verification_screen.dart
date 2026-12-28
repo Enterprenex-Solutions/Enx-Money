@@ -19,6 +19,7 @@ class OtpVerificationScreen extends StatefulWidget {
   final String? phone;
   final bool isRegistration;
   final bool isForgotPassword;
+  final bool isMpinRecovery;
   final String? name;
   final Map<String, String>? registrationData;
 
@@ -28,6 +29,7 @@ class OtpVerificationScreen extends StatefulWidget {
     this.phone,
     this.isRegistration = false,
     this.isForgotPassword = false,
+    this.isMpinRecovery = false,
     this.name,
     this.registrationData,
   });
@@ -140,32 +142,35 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
           ),
         );
       } else if (widget.isRegistration) {
-        // Atomic Registration + Verification: verifies email OTP on backend, then advances to Security Setup
-        final regData = widget.registrationData;
+        throw Exception(
+          'Please return to Create Account and verify both email and mobile.',
+        );
+      } else if (widget.isMpinRecovery) {
         final verifiedUser = await _authRepo.verifyOtp(
           widget.email,
           _otp,
-          phone: widget.phone ?? regData?['mobile'],
-          name: regData?['name'] ?? widget.name,
-          businessName: regData?['businessName'],
-          password: regData?['password'],
-          purpose: 'REGISTRATION',
+          purpose: 'AUTH',
         );
-        ProfileRepository().syncFromUser(verifiedUser);
-        try {
-          await ProfileRepository().loadProfile(fetchFromApi: true);
-        } catch (_) {}
 
-        if (mounted) {
-          setState(() => _isLoading = false);
-          // Navigate immediately to Mandatory Security Setup (MPIN + Biometrics)
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (_) => SecurityCredentialSetupScreen(user: verifiedUser),
-            ),
-          );
+        if (verifiedUser.accessToken == null ||
+            verifiedUser.accessToken!.isEmpty) {
+          throw Exception('Authentication failed. Please try again.');
         }
+
+        ProfileRepository().syncFromUser(verifiedUser);
+
+        if (!mounted) return;
+
+        setState(() => _isLoading = false);
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => SecurityCredentialSetupScreen(
+              user: verifiedUser,
+            ),
+          ),
+        );
       } else {
         // Returning User Email/Phone OTP login flow: verify on backend then restore session and enter Home
         final verifiedUser = await _authRepo.verifyOtp(widget.email, _otp, phone: widget.phone);
@@ -247,7 +252,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
             backgroundColor: AppColors.surfaceElevated,
             content: Text(
               (widget.phone != null && widget.phone!.isNotEmpty)
-                  ? 'New verification code sent to ${widget.email} and ${widget.phone}'
+                  ? 'New verification code sent to ${widget.phone}'
                   : 'New verification code sent to ${widget.email}',
               style: const TextStyle(color: AppColors.primaryGreen),
             ),

@@ -147,6 +147,8 @@ class _FintechTextFieldState extends State<FintechTextField> {
             ),
             cursorColor: cursorColor,
             decoration: InputDecoration(
+              filled: false,
+              fillColor: Colors.transparent,
               counterText: '',
               hintText: widget.hintText ?? widget.hint,
               hintStyle: AppTypography.bodyMedium.copyWith(color: hintColor),

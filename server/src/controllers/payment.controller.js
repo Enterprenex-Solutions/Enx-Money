@@ -4,7 +4,6 @@
  * 1. POST /api/create-order (amount >= 100 paise, currency, receipt)
  * 2. POST /api/verify-payment (HMAC-SHA256 signature verification)
  */
-const crypto = require('crypto');
 const razorpayService = require('../services/razorpay.service');
 
 /**
@@ -56,12 +55,12 @@ exports.createOrder = async (req, res) => {
         order_id: simOrder.id,
         amount: simOrder.amount,
         currency: simOrder.currency,
-        key_id: keyId || 'rzp_live_ThjlhbHvQ4iaQV',
-        upi_intent_url: upiIntentUrl,
-        upi_qr_data: upiIntentUrl,
-        upi_vpa: vpa,
-        merchant_upi_link: SETTLEMENT_CONFIG.MERCHANT_UPI_LINK,
-        payment_link: SETTLEMENT_CONFIG.MERCHANT_UPI_LINK,
+        key_id: keyId,
+        upi_intent_url: razorpayService.IS_SIMULATOR ? null : upiIntentUrl,
+        upi_qr_data: razorpayService.IS_SIMULATOR ? null : upiIntentUrl,
+        upi_vpa: razorpayService.IS_SIMULATOR ? null : vpa,
+        merchant_upi_link: razorpayService.IS_SIMULATOR ? null : SETTLEMENT_CONFIG.MERCHANT_UPI_LINK,
+        payment_link: razorpayService.IS_SIMULATOR ? null : SETTLEMENT_CONFIG.MERCHANT_UPI_LINK,
         _simulated: true,
       });
     }
@@ -86,11 +85,11 @@ exports.createOrder = async (req, res) => {
         amount: order.amount,
         currency: order.currency,
         key_id: keyId,
-        upi_intent_url: upiIntentUrl,
-        upi_qr_data: upiIntentUrl,
-        upi_vpa: vpa,
-        merchant_upi_link: SETTLEMENT_CONFIG.MERCHANT_UPI_LINK,
-        payment_link: SETTLEMENT_CONFIG.MERCHANT_UPI_LINK,
+        upi_intent_url: razorpayService.IS_SIMULATOR ? null : upiIntentUrl,
+        upi_qr_data: razorpayService.IS_SIMULATOR ? null : upiIntentUrl,
+        upi_vpa: razorpayService.IS_SIMULATOR ? null : vpa,
+        merchant_upi_link: razorpayService.IS_SIMULATOR ? null : SETTLEMENT_CONFIG.MERCHANT_UPI_LINK,
+        payment_link: razorpayService.IS_SIMULATOR ? null : SETTLEMENT_CONFIG.MERCHANT_UPI_LINK,
       });
     } catch (rzpErr) {
       console.error('[Razorpay createOrder] API error:', rzpErr);
@@ -148,45 +147,47 @@ exports.verifyPayment = async (req, res) => {
       });
     }
 
-    const keySecret = razorpayService.getKeySecret();
-    if (!keySecret) {
-      return res.status(500).json({
-        success: false,
-        error: 'Server misconfiguration: RAZORPAY_KEY_SECRET is not configured',
-      });
-    }
-
-    // Algorithm: HMAC-SHA256(order_id + "|" + payment_id, KEY_SECRET)
-    const expectedSignature = crypto
-      .createHmac('sha256', keySecret)
-      .update(`${order_id}|${payment_id}`)
-      .digest('hex');
-
-    // Compare generated signature with razorpay_signature
-    let signaturesMatch = false;
-    try {
-      const expectedBuffer = Buffer.from(expectedSignature, 'utf8');
-      const receivedBuffer = Buffer.from(razorpay_signature, 'utf8');
-      if (expectedBuffer.length === receivedBuffer.length) {
-        signaturesMatch = crypto.timingSafeEqual(expectedBuffer, receivedBuffer);
-      }
-    } catch (_) {
-      signaturesMatch = false;
-    }
-
-    if (!signaturesMatch) {
+    if (!razorpayService.verifyPaymentSignature(
+      order_id, payment_id, razorpay_signature
+    )) {
       return res.status(400).json({
         success: false,
-        error: 'Payment signature verification failed. Signature mismatch.',
+        error: 'Payment signature verification failed'
       });
     }
 
-    return res.status(200).json({
+    if (razorpayService.IS_SIMULATOR) {
+      return res.json({
+        success: true,
+        message: 'Simulator signature verified successfully',
+        order_id,
+        payment_id,
+        status: 'SIMULATED',
+        _simulated: true
+      });
+    }
+
+    const payment = await razorpayService.fetchPayment(payment_id);
+
+    if (
+      !payment ||
+      payment.id !== payment_id ||
+      payment.order_id !== order_id ||
+      payment.status !== 'captured'
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'Payment capture verification failed'
+      });
+    }
+
+    return res.json({
       success: true,
       message: 'Payment verified successfully',
       order_id,
       payment_id,
       status: 'PAID',
+      _simulated: false
     });
   } catch (err) {
     console.error('[Razorpay verifyPayment] error:', err);

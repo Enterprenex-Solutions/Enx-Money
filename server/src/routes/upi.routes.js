@@ -1,7 +1,10 @@
 const express = require('express');
 const FinanceController = require('../controllers/finance.controller');
 
+const { authenticate } = require('../middleware/auth.middleware');
 const router = express.Router();
+
+router.use(authenticate);
 
 // Real-time handle availability check (GET /api/v1/upi/check-handle?vpa=revanth@enxmoney)
 router.get('/check-handle', FinanceController.checkHandleAvailability);

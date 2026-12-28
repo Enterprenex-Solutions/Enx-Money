@@ -232,7 +232,9 @@ class _ComplianceCenterViewState extends State<ComplianceCenterView> with Single
                             const SizedBox(height: 3),
                             Text(
                               s['desc'] as String,
-                              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                              style: TextStyle(fontSize: 11, color: Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF94A3B8)
+                        : const Color(0xFF475569)),
                             ),
                           ],
                         ),
@@ -357,7 +359,9 @@ class _ComplianceCenterViewState extends State<ComplianceCenterView> with Single
                   const SizedBox(height: 8),
                   Text(
                     'Operational DB carries Name, Mobile, Email, and GST. The analytics layer automatically strips identifiers, maintaining only customer_id, customer_type, business_category, and registration_date.',
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                    style: TextStyle(fontSize: 12, color: Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF94A3B8)
+                        : const Color(0xFF475569)),
                   ),
                   const SizedBox(height: 14),
 
@@ -567,7 +571,9 @@ class _ComplianceCenterViewState extends State<ComplianceCenterView> with Single
                 const SizedBox(height: 6),
                 Text(
                   'Full traceability linking operational data sources, mathematical transformations, and final dashboard KPI presentation.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  style: TextStyle(fontSize: 12, color: Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF94A3B8)
+                        : const Color(0xFF475569)),
                 ),
                 const SizedBox(height: 14),
                 SingleChildScrollView(
@@ -767,7 +773,9 @@ class _ComplianceCenterViewState extends State<ComplianceCenterView> with Single
                 const SizedBox(height: 6),
                 Text(
                   'Automated retention policy monitoring with manual execution triggers to satisfy data purging compliance requirements.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  style: TextStyle(fontSize: 12, color: Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF94A3B8)
+                        : const Color(0xFF475569)),
                 ),
                 const SizedBox(height: 14),
                 SingleChildScrollView(

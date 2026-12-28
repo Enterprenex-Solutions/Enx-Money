@@ -240,13 +240,17 @@ class _LoginScreenState extends State<LoginScreen>
 
     final input = _otpIdentifierController.text.trim();
     final isEmail = input.contains('@');
-    final email = isEmail ? input : '$input@enxmoney.local';
+    final email = isEmail ? input : '';
     final phone = isEmail ? null : input;
 
     setState(() => _isOtpLoading = true);
 
     try {
-      await _authRepo.sendOtp(email, phone: phone, purpose: 'AUTH');
+      await _authRepo.sendOtp(
+        isEmail ? email : null,
+        phone: phone,
+        purpose: 'AUTH',
+      );
 
       if (!mounted) return;
       setState(() => _isOtpLoading = false);
@@ -448,7 +452,7 @@ class _LoginScreenState extends State<LoginScreen>
 
   void _onForgotMpin() {
     final email = _lastUser?['email'];
-    final phone = _lastUser?['phone'];
+
 
     if (email == null || email.isEmpty) {
       _tabController.animateTo(0);
@@ -475,15 +479,15 @@ class _LoginScreenState extends State<LoginScreen>
             onPressed: () async {
               Navigator.pop(ctx);
               try {
-                await _authRepo.sendOtp(email, phone: phone, purpose: 'AUTH');
+                await _authRepo.sendOtp(email, purpose: 'AUTH');
                 if (mounted) {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
                       builder: (_) => OtpVerificationScreen(
                         email: email,
-                        phone: phone,
-                        isRegistration: true, // Will route to Security Setup upon verification
+                        isRegistration: false,
+                        isMpinRecovery: true,
                       ),
                     ),
                   );

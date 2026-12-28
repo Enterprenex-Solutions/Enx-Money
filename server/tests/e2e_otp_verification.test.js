@@ -1,95 +1,136 @@
+const { randomUUID } = require('crypto');
 const AuthService = require('../src/services/auth.service');
 const OtpService = require('../src/services/otp.service');
 const OtpModel = require('../src/models/otp.model');
+const UserModel = require('../src/models/user.model');
+const TokenService = require('../src/services/token.service');
+const { hashValue } = require('../src/utils/crypto.util');
+const {
+  createVerifiedTestUser
+} = require('./helpers/verifiedUser');
 
 describe('E2E OTP Verification & Security Suite', () => {
-  const testEmail = `e2etest_${Date.now()}@enxmoney.com`;
-  let activeOtpCode;
+  const runId = randomUUID();
+  const email = `otp_${runId}@example.test`;
 
-  test('1. Registration triggers real OTP generation & storage', async () => {
-    const regResult = await AuthService.register({
-      name: 'Anjali Dhere',
-      businessName: 'Dhere Enterprises',
-      email: testEmail,
-      phone: '9876543210',
+  let activeOtpCode;
+  let registrationProof;
+
+  test('1. Registration requires independent verification proofs', async () => {
+    await expect(AuthService.register({
+      name: 'Test User',
+      email,
+      phone: '+919111100096',
+      password: 'SecurePassword123!',
+    })).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'VERIFICATION_REQUIRED',
+    });
+
+    const { rawOtp } = await OtpService.createAndStoreOtp(
+      email, 'REGISTRATION'
+    );
+
+    activeOtpCode = rawOtp;
+
+    const record = await OtpModel.getLatestActiveOtp(
+      email, 'REGISTRATION'
+    );
+
+    expect(record).toBeTruthy();
+    expect(record.attempts).toBe(0);
+    expect(record.is_used).toBeFalsy();
+    expect(record.otp_hash).not.toBe(rawOtp);
+  });
+
+  test('2. Incorrect OTP is rejected', async () => {
+    const wrongOtp = activeOtpCode === '000000'
+      ? '111111'
+      : '000000';
+
+    await expect(AuthService.verifyOtp({
+      email,
+      otp: wrongOtp,
+      purpose: 'REGISTRATION',
+    })).rejects.toMatchObject({
+      code: 'INVALID_CODE',
+    });
+  });
+
+  test('3. Registration OTP returns proof without access token', async () => {
+    const result = await AuthService.verifyOtp({
+      email,
+      otp: activeOtpCode,
+      purpose: 'REGISTRATION',
+    });
+
+    expect(result.verified).toBe(true);
+    expect(result.channel).toBe('email');
+    expect(result.accessToken).toBeUndefined();
+    expect(result.user).toBeUndefined();
+
+    registrationProof = result.verificationProof;
+    expect(registrationProof).toBeTruthy();
+
+    await expect(
+      TokenService.verifyAccessToken(registrationProof)
+    ).rejects.toThrow();
+
+    expect(await UserModel.findByEmail(email)).toBeFalsy();
+  });
+
+  test('4. Consumed OTP cannot be reused', async () => {
+    await expect(AuthService.verifyOtp({
+      email,
+      otp: activeOtpCode,
+      purpose: 'REGISTRATION',
+    })).rejects.toMatchObject({
+      statusCode: 400,
+    });
+  });
+
+  test('5. Existing verified account can authenticate through AUTH OTP', async () => {
+    const loginEmail = `login_${runId}@example.test`;
+
+    const { user } = await createVerifiedTestUser({
+      name: 'OTP Login User',
+      email: loginEmail,
+      phone: '+919111100096',
       password: 'SecurePassword123!',
     });
 
-    expect(regResult).toBeDefined();
-    expect(regResult.requiresOtpVerification).toBe(true);
-
-    const activeRecord = await OtpModel.getLatestActiveOtp(testEmail, 'AUTH');
-    expect(activeRecord).toBeDefined();
-    expect(activeRecord.attempts).toBe(0);
-    expect(activeRecord.is_used).toBeFalsy();
-  });
-
-  test('2. Incorrect OTP code is rejected properly', async () => {
-    await expect(
-      AuthService.verifyOtp({ email: testEmail, otp: '000000' })
-    ).rejects.toThrow('Invalid verification code');
-  });
-
-  test('3. Real OTP code verifies and generates access token', async () => {
-    const { rawOtp } = await OtpService.createAndStoreOtp(testEmail, 'AUTH');
-    activeOtpCode = rawOtp;
-
-    const verifySuccess = await AuthService.verifyOtp({ email: testEmail, otp: activeOtpCode });
-    expect(verifySuccess.message).toContain('verified');
-    expect(verifySuccess.accessToken).toBeDefined();
-  });
-
-  test('4. Replay attack with same OTP is rejected (Single Use)', async () => {
-    await expect(
-      AuthService.verifyOtp({ email: testEmail, otp: activeOtpCode })
-    ).rejects.toThrow('This verification code has already been used');
-  });
-
-  test('5. Atomic registration credentials in verifyOtp sets password, business, and verification status', async () => {
-    const signupEmail = `atomic_${Date.now()}@enxmoney.com`;
-    const signupPassword = 'StrongPassword99!';
-    const { rawOtp } = await OtpService.createAndStoreOtp(signupEmail, 'AUTH');
+    const { rawOtp } = await OtpService.createAndStoreOtp(
+      loginEmail, 'AUTH'
+    );
 
     const result = await AuthService.verifyOtp({
-      email: signupEmail,
+      email: loginEmail,
       otp: rawOtp,
-      name: 'Priya Sharma',
-      businessName: 'Sharma Textiles',
-      phone: '+919123456780',
-      password: signupPassword,
+      purpose: 'AUTH',
     });
 
-    expect(result.user).toBeDefined();
+    expect(result.accessToken).toBeTruthy();
+    expect(result.user.id).toBe(user.id);
     expect(result.user.isEmailVerified).toBe(true);
-    expect(result.user.kycTier).toBe('VERIFIED');
-    expect(result.user.businessName).toBe('Sharma Textiles');
-    expect(result.accessToken).toBeDefined();
-
-    // Verify user can immediately log in with password
-    const loginResult = await AuthService.loginWithPassword({
-      identifier: signupEmail,
-      password: signupPassword,
-    });
-    expect(loginResult.accessToken).toBeDefined();
-    expect(loginResult.user.isEmailVerified).toBe(true);
-
-    // Verify getMe confirms verified status
-    const meResult = await AuthService.getMe(result.user.id);
-    expect(meResult.isEmailVerified).toBe(true);
-    expect(meResult.kycTier).toBe('VERIFIED');
+    expect(result.user.kycTier).toBe('NOT VERIFIED');
   });
 
-  test('6. Expired OTP returns clear expiration error', async () => {
-    const expiredEmail = `expired_${Date.now()}@enxmoney.com`;
+  test('6. Expired OTP is rejected', async () => {
+    const expiredEmail = `expired_${runId}@example.test`;
+
     await OtpModel.createOtp({
       email: expiredEmail,
-      otpHash: await require('../src/utils/crypto.util').hashValue('123456'),
+      otpHash: await hashValue('123456'),
       purpose: 'AUTH',
-      expiresAt: new Date(Date.now() - 1000), // Expired 1 second ago
+      expiresAt: new Date(Date.now() - 1000),
     });
 
-    await expect(
-      AuthService.verifyOtp({ email: expiredEmail, otp: '123456' })
-    ).rejects.toThrow('This verification code has expired');
+    await expect(AuthService.verifyOtp({
+      email: expiredEmail,
+      otp: '123456',
+      purpose: 'AUTH',
+    })).rejects.toMatchObject({
+      code: 'EXPIRED',
+    });
   });
 });

@@ -6,6 +6,9 @@
 const crypto = require('crypto');
 const uuidv4 = () => crypto.randomUUID();
 const SmsService = require('../services/sms.service');
+const db = require('../config/db.config');
+const FinanceAccountRepository = require('../repositories/financeAccount.repository');
+
 
 // In-memory data stores
 const _businessProfilesStore = new Map();
@@ -317,6 +320,18 @@ function seedInitialFinanceData() {
 
 seedInitialFinanceData();
 
+function usePersistentAccountStorage() {
+  if (db.isConnected()) {
+    return true;
+  }
+
+  if (process.env.NODE_ENV !== 'test') {
+    throw new Error('Financial account database unavailable');
+  }
+
+  return false;
+}
+
 class FinanceProfileModel {
   /**
    * Get Business Profile for user
@@ -376,6 +391,10 @@ class FinanceProfileModel {
    * Get Accounts for a given mode ('BUSINESS' | 'PERSONAL' | 'ALL')
    */
   static async getAccounts(userId = 1, mode = 'ALL') {
+    if (usePersistentAccountStorage()) {
+      return FinanceAccountRepository.findAll(userId, mode);
+    }
+
     let list = Array.from(_accountsStore.values()).filter(a => a.userId === userId && a.status !== 'INACTIVE');
     if (mode && mode !== 'ALL') {
       list = list.filter(a => a.mode === mode.toUpperCase());
@@ -387,6 +406,10 @@ class FinanceProfileModel {
    * Find account by ID with ownership verification
    */
   static async getAccountById(id, userId = null) {
+    if (usePersistentAccountStorage()) {
+      return FinanceAccountRepository.findById(id, userId);
+    }
+
     const acc = _accountsStore.get(id);
     if (!acc || (userId && String(acc.userId) !== String(userId)) || acc.status === 'INACTIVE') return null;
     return acc;
@@ -405,7 +428,7 @@ class FinanceProfileModel {
     const isAsset = accountType !== 'Credit Card';
     const balance = Number(data.openingBalance || data.balance) || 0.00;
 
-    const id = `acc_${mode === 'BUSINESS' ? 'b' : 'p'}_${Date.now().toString().slice(-4)}`;
+    const id = `acc_${mode === 'BUSINESS' ? 'b' : 'p'}_${uuidv4()}`;
     const newAcc = {
       id,
       userId,
@@ -428,6 +451,10 @@ class FinanceProfileModel {
       createdAt: new Date().toISOString(),
     };
 
+    if (usePersistentAccountStorage()) {
+      return FinanceAccountRepository.create(newAcc);
+    }
+
     _accountsStore.set(id, newAcc);
     return newAcc;
   }
@@ -435,7 +462,17 @@ class FinanceProfileModel {
   /**
    * Update Account Balance directly (internal ledger use)
    */
-  static async updateAccountBalance(accountId, amountChange) {
+  static async updateAccountBalance(accountId, amountChange, connection = null) {
+    if (usePersistentAccountStorage()) {
+      return FinanceAccountRepository.updateBalance(
+        accountId, amountChange, connection
+      );
+    }
+
+    if (connection) {
+      throw new Error('Database connection unavailable for balance update');
+    }
+
     const acc = _accountsStore.get(accountId);
     if (!acc) throw new Error('Account not found');
     acc.balance = Number((acc.balance + Number(amountChange)).toFixed(2));
@@ -630,7 +667,7 @@ class FinanceProfileModel {
     const last4 = data.accountNumberLast4 || (data.accountNumber ? data.accountNumber.slice(-4) : '4821');
     const mode = (data.mode || 'PERSONAL').toUpperCase();
 
-    const id = `acc_upi_${Date.now().toString().slice(-4)}`;
+    const id = `acc_upi_${uuidv4()}`;
     const vpa = data.vpa || data.upiId || `${last4}@enxbank`;
 
     const newAcc = {
@@ -660,33 +697,10 @@ class FinanceProfileModel {
     return newAcc;
   }
 
-  static async setupUpiPin(userId = 1, accountId, { cardLast6, expiryMonth, expiryYear, upiPin }) {
-    const acc = _accountsStore.get(accountId);
-    if (!acc) throw new Error('Account not found');
-    if (userId && String(acc.userId) !== String(userId)) throw new Error('Unauthorized');
-
-    if (!cardLast6 || cardLast6.length !== 6) {
-      throw new Error('Please enter the last 6 digits of your debit card');
-    }
-    if (!expiryMonth || !expiryYear) {
-      throw new Error('Please enter a valid card expiry date');
-    }
-    if (!upiPin || (upiPin.length !== 4 && upiPin.length !== 6)) {
-      throw new Error('UPI PIN must be 4 or 6 digits');
-    }
-
-    acc.hasUpiPin = true;
-    acc.upiPinHash = crypto.createHash('sha256').update(String(upiPin)).digest('hex');
-    acc.updatedAt = new Date().toISOString();
-    _accountsStore.set(accountId, acc);
-
-    return {
-      success: true,
-      accountId: acc.id,
-      bankName: acc.bankName,
-      hasUpiPin: true,
-      message: 'UPI PIN configured successfully',
-    };
+  static async setupUpiPin() {
+    throw new Error(
+      'UPI PIN setup is restricted to authorized payment providers'
+    );
   }
 
   // ==========================================

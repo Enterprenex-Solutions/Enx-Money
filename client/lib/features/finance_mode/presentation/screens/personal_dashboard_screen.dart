@@ -59,7 +59,7 @@ class _PersonalDashboardScreenState extends State<PersonalDashboardScreen> {
     });
 
     try {
-      final ledgerFuture = _financeRepo.getLedgerSummary(mode: 'PERSONAL');
+      final ledgerFuture = _financeRepo.getLedgerSummary(mode: 'PERSONAL', requireVerified: true);
       final accountsFuture = _financeRepo.getAccounts(type: FinanceType.personal);
       final loansFuture = _loanRepo.getLoans();
       final txFuture = _transactionsRepo.getTransactions(mode: 'PERSONAL');

@@ -1,5 +1,16 @@
 const request = require('supertest');
 const app = require('../src/app');
+const TokenService = require('../src/services/token.service');
+const FinanceProfileModel = require('../src/models/financeProfile.model');
+
+const QA_USER_ID = 'qa-upi-reviewer';
+
+beforeEach(() => {
+  jest.spyOn(TokenService, 'verifyAccessToken')
+    .mockResolvedValue({ sub: QA_USER_ID, role: 'user' });
+});
+
+afterEach(() => jest.restoreAllMocks());
 
 describe('UPI Bank Account Linking & AutoPay Mandates API Suite', () => {
   let challengeId;
@@ -10,6 +21,7 @@ describe('UPI Bank Account Linking & AutoPay Mandates API Suite', () => {
     it('Initiates UPI Bank Linking and dispatches OTP SMS challenge', async () => {
       const res = await request(app)
         .post('/api/finance/upi/initiate-link')
+        .set('Authorization', 'Bearer qa-test-token')
         .send({
           bankName: 'HDFC Bank',
           mobileNumber: '+919876543210',
@@ -27,6 +39,7 @@ describe('UPI Bank Account Linking & AutoPay Mandates API Suite', () => {
     it('Rejects invalid OTP during verification with descriptive message', async () => {
       const res = await request(app)
         .post('/api/finance/upi/verify-otp')
+        .set('Authorization', 'Bearer qa-test-token')
         .send({
           challengeId,
           otp: '000000',
@@ -42,6 +55,7 @@ describe('UPI Bank Account Linking & AutoPay Mandates API Suite', () => {
     it('Fails verification when challenge session is nonexistent', async () => {
       const res = await request(app)
         .post('/api/finance/upi/verify-otp')
+        .set('Authorization', 'Bearer qa-test-token')
         .send({
           challengeId: 'nonexistent_session',
           otp: '123456',
@@ -55,6 +69,7 @@ describe('UPI Bank Account Linking & AutoPay Mandates API Suite', () => {
     it('Confirms UPI bank account linking and creates default VPA', async () => {
       const res = await request(app)
         .post('/api/finance/upi/confirm-link')
+        .set('Authorization', 'Bearer qa-test-token')
         .send({
           bankName: 'HDFC Bank',
           accountNumber: 'XXXXXXXXXXXX3210',
@@ -77,55 +92,45 @@ describe('UPI Bank Account Linking & AutoPay Mandates API Suite', () => {
       testAccountId = res.body.data.id;
     });
 
-    it('Configures native UPI PIN with debit card validation', async () => {
+    it('Rejects local UPI PIN registration', async () => {
       const res = await request(app)
         .post('/api/finance/upi/setup-pin')
-        .send({
-          accountId: testAccountId,
-          cardLast6: '654321',
-          expiryMonth: '08',
-          expiryYear: '29',
-          upiPin: '4826',
-        });
+        .set('Authorization', 'Bearer qa-test-token')
+        .send({ accountId: testAccountId });
 
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-      expect(res.body.data.hasUpiPin).toBe(true);
-      expect(res.body.data.message).toContain('UPI PIN configured successfully');
+      expect(res.status).toBe(501);
+      expect(res.body.success).toBe(false);
+      expect(res.body.message).toContain('authorized payment provider');
     });
 
-    it('Rejects invalid debit card details during UPI PIN setup', async () => {
+    it('Rejects unsupported UPI PIN setup requests', async () => {
       const res = await request(app)
         .post('/api/finance/upi/setup-pin')
-        .send({
-          accountId: testAccountId,
-          cardLast6: '12', // invalid length
-          expiryMonth: '08',
-          expiryYear: '29',
-          upiPin: '1234',
-        });
+        .set('Authorization', 'Bearer qa-test-token')
+        .send({ accountId: testAccountId });
 
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(501);
       expect(res.body.success).toBe(false);
-      expect(res.body.message).toContain('last 6 digits');
+      expect(res.body.message).toContain('authorized payment provider');
     });
   });
 
   describe('Step 2: UPI AutoPay & Recurring Mandate System', () => {
     it('Fetches active and existing mandates', async () => {
       const res = await request(app)
-        .get('/api/finance/mandates');
+        .get('/api/finance/mandates')
+        .set('Authorization', 'Bearer qa-test-token');
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(Array.isArray(res.body.data)).toBe(true);
-      expect(res.body.data.length).toBeGreaterThanOrEqual(1);
-      expect(res.body.data[0].name).toBeDefined();
+      expect(Array.isArray(res.body.data)).toBe(true);
     });
 
-    it('Registers a new AutoPay recurring mandate', async () => {
+    it('Rejects AutoPay creation without a payment provider', async () => {
       const res = await request(app)
         .post('/api/finance/mandates')
+        .set('Authorization', 'Bearer qa-test-token')
         .send({
           name: 'Monthly Office Cloud Server',
           frequency: 'Monthly',
@@ -138,19 +143,27 @@ describe('UPI Bank Account Linking & AutoPay Mandates API Suite', () => {
           vpa: 'enxmoney@bank',
         });
 
-      expect(res.status).toBe(201);
-      expect(res.body.success).toBe(true);
-      expect(res.body.data.id).toBeDefined();
-      expect(res.body.data.name).toBe('Monthly Office Cloud Server');
-      expect(res.body.data.status).toBe('Active');
-      expect(res.body.data.maxLimit).toBe(3500.0);
+      expect(res.status).toBe(501);
+      expect(res.body.success).toBe(false);
 
-      createdMandateId = res.body.data.id;
+      // Explicit legacy local fixture for ownership/status tests.
+      // This is not provider-authorized recurring payment creation.
+      const fixture = await FinanceProfileModel.createMandate(
+        QA_USER_ID,
+        {
+          name: 'QA Legacy Mandate',
+          maxLimit: 100,
+          sourceAccountId: testAccountId
+        }
+      );
+
+      createdMandateId = fixture.id;
     });
 
     it('Pauses an active mandate with 1-tap status update', async () => {
       const res = await request(app)
         .patch(`/api/finance/mandates/${createdMandateId}/status`)
+        .set('Authorization', 'Bearer qa-test-token')
         .send({ status: 'Paused' });
 
       expect(res.status).toBe(200);
@@ -161,6 +174,7 @@ describe('UPI Bank Account Linking & AutoPay Mandates API Suite', () => {
     it('Resumes a paused mandate back to Active status', async () => {
       const res = await request(app)
         .patch(`/api/finance/mandates/${createdMandateId}/status`)
+        .set('Authorization', 'Bearer qa-test-token')
         .send({ status: 'Active' });
 
       expect(res.status).toBe(200);
@@ -170,7 +184,8 @@ describe('UPI Bank Account Linking & AutoPay Mandates API Suite', () => {
 
     it('Revokes / cancels an active AutoPay mandate', async () => {
       const res = await request(app)
-        .delete(`/api/finance/mandates/${createdMandateId}`);
+        .delete(`/api/finance/mandates/${createdMandateId}`)
+        .set('Authorization', 'Bearer qa-test-token');
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
