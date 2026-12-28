@@ -9,10 +9,10 @@ class Env {
 
   /// Primary Production Domains & Endpoints
   static const String webPortalUrl = 'https://enxmoney.enterprenex.solutions';
-  static const String productionApiBaseUrl = 'https://api.enxmoney.enterprenex.solutions/api/v1';
-  static const String productionApiRoot = 'https://api.enxmoney.enterprenex.solutions/api';
+  static const String productionApiBaseUrl = 'https://enxmoney.enterprenex.solutions/api/v1';
+  static const String productionApiRoot = 'https://enxmoney.enterprenex.solutions/api';
   static const String fallbackWebDomain = 'https://enxmoney.enterprenex.solutions';
-  static const String fallbackCloudApiUrl = 'https://enx-money-api.onrender.com/api';
+  static const String fallbackCloudApiUrl = 'https://enx-money-nr4l.onrender.com/api';
   static const String legalPoliciesHost = 'https://enterprenex-solution-pvt-ltd.github.io/Enx-Money/';
 
   /// Corporate Entity & Statutory Contacts

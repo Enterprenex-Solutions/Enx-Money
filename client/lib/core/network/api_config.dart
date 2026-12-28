@@ -9,13 +9,13 @@ class ApiConfig {
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: '');
 
   /// Primary Production API Endpoints
-  static const String productionApiV1Url = Env.productionApiBaseUrl; // https://api.enxmoney.enterprenex.solutions/api/v1
-  static const String productionApiRootUrl = Env.productionApiRoot; // https://api.enxmoney.enterprenex.solutions/api
+  static const String productionApiV1Url = Env.productionApiBaseUrl; // https://enxmoney.enterprenex.solutions/api/v1
+  static const String productionApiRootUrl = Env.productionApiRoot; // https://enxmoney.enterprenex.solutions/api
   static const String publicCloudBaseUrl = 'https://enxmoney.enterprenex.solutions/api';
   static const String apexCloudBaseUrl = 'https://enterprenex.solutions/api';
 
-  /// Fallback cloud endpoint (Render deployment) for high-availability resilience
-  static const String fallbackCloudBaseUrl = 'https://enx-money-api.onrender.com/api';
+  /// Fallback cloud endpoint (active Render deployment) for high-availability resilience
+  static const String fallbackCloudBaseUrl = 'https://enx-money-nr4l.onrender.com/api';
 
   /// Local development host machine LAN IP (active: 192.168.1.2)
   static const String devHostIp = '192.168.1.2';
@@ -24,10 +24,9 @@ class ApiConfig {
   /// - Web/Desktop: localhost -> 127.0.0.1 -> public cloud
   /// - Mobile (Physical Android / iOS):
   ///   1. Custom API_BASE_URL (if provided)
-  ///   2. Production API Base URL (api.enxmoney.enterprenex.solutions)
-  ///   3. Public Cloud HTTPS (enxmoney.enterprenex.solutions)
-  ///   4. Developer LAN IP (for local Wi-Fi debugging)
-  ///   5. Android Emulator loopback (10.0.2.2)
+  ///   2. Public Cloud HTTPS (enxmoney.enterprenex.solutions)
+  ///   3. Render Service Fallback (enx-money-nr4l.onrender.com)
+  ///   4. Apex Domain (enterprenex.solutions)
   static const bool subscriptionQaEnabled =
       bool.fromEnvironment(
         'SUBSCRIPTION_QA_ENABLED',
@@ -44,16 +43,14 @@ class ApiConfig {
 
     final list = <String>[];
 
-    // In production release builds, strictly use the HTTPS cloud endpoint or explicit --dart-define
+    // In production release builds, strictly use the live HTTPS cloud endpoints or explicit --dart-define
     if (kReleaseMode) {
       if (_envBaseUrl.isNotEmpty) {
         list.add(_normalizeUrl(_envBaseUrl));
       } else {
-        list.add(productionApiV1Url);
-        list.add(productionApiRootUrl);
         list.add(publicCloudBaseUrl);
-        list.add(apexCloudBaseUrl);
         list.add(fallbackCloudBaseUrl);
+        list.add(apexCloudBaseUrl);
       }
       return list;
     }

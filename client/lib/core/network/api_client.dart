@@ -283,8 +283,8 @@ class ApiClient {
           final headers = _buildHeaders(idempotencyKey);
           final encodedBody = body != null ? jsonEncode(body) : null;
 
-          // Adaptive 28-second timeout handles slow 3G without locking the interface
-          const requestTimeout = Duration(seconds: 28);
+          // Adaptive 55-second timeout handles Render free-tier cold starts & slow 3G cleanly
+          const requestTimeout = Duration(seconds: 55);
 
           switch (method) {
             case 'POST':
@@ -365,6 +365,17 @@ class ApiClient {
             continue;
           }
         } on ApiException catch (e) {
+          // If a fallback host returns an unmounted-route 404 ("API endpoint not found"),
+          // clear any sticky _activeBaseUrl and fail over to the next candidate host.
+          final isUnmountedRoute = e is NotFoundException &&
+              e.message.toLowerCase().contains('api endpoint not found');
+          if (isUnmountedRoute && base != candidateBases.last) {
+            if (_activeBaseUrl == base) {
+              _activeBaseUrl = null;
+            }
+            lastApiException = e;
+            break;
+          }
           // Client or business errors (400, 401, 403, 404, 409, 422, 429) should never be retried
           if (e is ValidationException ||
               e is AuthException ||
