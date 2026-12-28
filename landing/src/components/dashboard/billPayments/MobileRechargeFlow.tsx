@@ -14,7 +14,7 @@ interface MobileRechargeFlowProps {
   }) => void;
 }
 
-const PLAN_TABS = ['Popular', 'Unlimited', 'Data', 'Validity', 'Special Plans'];
+const PLAN_TABS = ['Popular', 'Unlimited', 'Data', 'Validity', 'Annual', 'Top-up', 'Special Plans'];
 const OPERATORS = [
   { id: 'JIO', name: 'Reliance Jio' },
   { id: 'AIRTEL', name: 'Bharti Airtel' },
@@ -32,6 +32,9 @@ export const MobileRechargeFlow: React.FC<MobileRechargeFlowProps> = ({ onProcee
   const [selectedPlan, setSelectedPlan] = useState<RechargePlan | null>(null);
   const [loadingPlans, setLoadingPlans] = useState(false);
   const [detecting, setDetecting] = useState(false);
+  const [saveNickname, setSaveNickname] = useState('');
+  const [savingBiller, setSavingBiller] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -219,6 +222,44 @@ export const MobileRechargeFlow: React.FC<MobileRechargeFlowProps> = ({ onProcee
           <span>Continue to UPI Checkout</span>
           <ArrowRight className="w-4 h-4" />
         </button>
+
+        {mobileNumber.length === 10 && (
+          <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
+            <input
+              type="text"
+              value={saveNickname}
+              onChange={(e) => setSaveNickname(e.target.value)}
+              placeholder="Nickname e.g. My Jio SIM"
+              className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <button
+              type="button"
+              disabled={savingBiller}
+              onClick={async () => {
+                setSavingBiller(true);
+                setSaveNotice(null);
+                try {
+                  await billPaymentApi.saveBiller({
+                    category: 'MOBILE_RECHARGE',
+                    billerId: operator,
+                    accountReference: mobileNumber,
+                    customerParams: { mobileNumber, rechargeType },
+                    nickname: saveNickname.trim() || `${operator} (${mobileNumber.slice(-4)})`,
+                  });
+                  setSaveNotice('Saved to Saved Billers');
+                } catch (err: unknown) {
+                  setError(err instanceof Error ? err.message : 'Unable to save number');
+                } finally {
+                  setSavingBiller(false);
+                }
+              }}
+              className="px-3 py-2 rounded-xl border border-blue-600 text-blue-600 font-bold text-xs hover:bg-blue-50 whitespace-nowrap"
+            >
+              {savingBiller ? 'Saving...' : 'Save Number'}
+            </button>
+          </div>
+        )}
+        {saveNotice && <div className="text-[11px] font-semibold text-emerald-700">{saveNotice}</div>}
       </div>
 
       {/* Right Plan Browser */}
@@ -270,19 +311,21 @@ export const MobileRechargeFlow: React.FC<MobileRechargeFlowProps> = ({ onProcee
                       : 'border-slate-200 hover:border-blue-300 bg-white'
                   }`}
                 >
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-bold text-slate-900">{plan.name}</span>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
                         {plan.planCategory}
                       </span>
                     </div>
-                    <div className="text-xs text-slate-600 flex flex-wrap gap-3">
-                      <span>Validity: <strong>{plan.validity}</strong></span>
-                      {plan.data && <span>Data: <strong>{plan.data}</strong></span>}
-                      {plan.voice && <span>Voice: <strong>{plan.voice}</strong></span>}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1 text-[11px] text-slate-600">
+                      <span>Validity: <strong className="text-slate-900">{plan.validity}</strong></span>
+                      <span>Daily Data: <strong className="text-slate-900">{plan.dailyData || plan.data || 'N/A'}</strong></span>
+                      <span>Total Data: <strong className="text-slate-900">{plan.totalData || plan.data || 'N/A'}</strong></span>
+                      <span>Calling: <strong className="text-slate-900">{plan.calling || plan.voice || 'Unlimited'}</strong></span>
+                      <span>SMS: <strong className="text-slate-900">{plan.sms || '100 SMS/Day'}</strong></span>
                     </div>
-                    {plan.benefits && <p className="text-[11px] text-slate-500">{plan.benefits}</p>}
+                    {plan.benefits && <p className="text-[11px] text-blue-700 font-medium">{plan.benefits}</p>}
                   </div>
                   <div className="text-right shrink-0">
                     <div className="text-base font-black text-blue-600">

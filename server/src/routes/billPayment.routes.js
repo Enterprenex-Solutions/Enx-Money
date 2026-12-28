@@ -27,6 +27,10 @@ router.post('/payment/verify', BillPaymentController.verifyPayment);
 router.post('/payment/sandbox-simulate', BillPaymentController.sandboxSimulatePayment);
 router.post('/payment/cancel', BillPaymentController.cancelPayment);
 
+router.get('/saved-billers', BillPaymentController.listSavedBillers);
+router.post('/saved-billers', BillPaymentController.saveBiller);
+router.delete('/saved-billers/:id', BillPaymentController.deleteSavedBiller);
+
 router.get('/transactions', BillPaymentController.getTransactions);
 router.get('/transactions/:transaction_id', BillPaymentController.getTransactionById);
 router.get('/transactions/:transaction_id/receipt', BillPaymentController.getReceipt);

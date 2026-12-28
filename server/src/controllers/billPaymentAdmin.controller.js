@@ -44,17 +44,42 @@ class BillPaymentAdminController {
 
   static async getSummary(req, res, next) {
     try {
+      const startedAt = Date.now();
       const all = BillPaymentModel.listAll({});
       const statusCounts = {};
       let totalVolumePaise = 0;
       let successVolumePaise = 0;
+      let providerCommissionPaise = 0;
+
+      const breakdown = {
+        MOBILE_RECHARGE: { count: 0, volumePaise: 0 },
+        ELECTRICITY: { count: 0, volumePaise: 0 },
+        GAS: { count: 0, volumePaise: 0 },
+        FINANCIAL: { count: 0, volumePaise: 0 },
+        OTHER: { count: 0, volumePaise: 0 },
+      };
 
       for (const tx of all) {
         statusCounts[tx.status] = (statusCounts[tx.status] || 0) + 1;
-        totalVolumePaise += Number(tx.amountPaise || 0);
+        const amt = Number(tx.amountPaise || 0);
+        totalVolumePaise += amt;
         if (tx.status === 'SUCCESS') {
-          successVolumePaise += Number(tx.amountPaise || 0);
+          successVolumePaise += amt;
+          providerCommissionPaise += Number(tx.providerCommissionPaise || 0);
         }
+
+        const bucket =
+          tx.category === 'MOBILE_RECHARGE'
+            ? 'MOBILE_RECHARGE'
+            : tx.category === 'ELECTRICITY'
+              ? 'ELECTRICITY'
+              : ['LPG_GAS', 'PIPED_GAS'].includes(tx.category)
+                ? 'GAS'
+                : ['FASTAG', 'INSURANCE', 'LOAN_REPAYMENT', 'CREDIT_CARD'].includes(tx.category)
+                  ? 'FINANCIAL'
+                  : 'OTHER';
+        breakdown[bucket].count += 1;
+        breakdown[bucket].volumePaise += amt;
       }
 
       const pendingCount =
@@ -63,18 +88,39 @@ class BillPaymentAdminController {
         (statusCounts.PROCESSING || 0);
       const refundCount = (statusCounts.REFUND_PENDING || 0) + (statusCounts.REFUNDED || 0);
 
+      const providerConfig = getAdminProviderConfig();
+      let providerHealthStatus = 'HEALTHY';
+      try {
+        const adapter = getProviderAdapter();
+        if (!adapter.isConfigured()) providerHealthStatus = 'UNCONFIGURED';
+      } catch (_) {
+        providerHealthStatus = 'UNCONFIGURED';
+      }
+
       return successResponse(res, {
         statusCode: 200,
         message: 'Admin bill payments summary retrieved',
         data: {
           totalTransactions: all.length,
           totalVolumePaise,
+          successCount: statusCounts.SUCCESS || 0,
           successVolumePaise,
           pendingCount,
           failedCount: statusCounts.FAILED || 0,
           refundCount,
+          convenienceFeePaise: 0,
+          providerCommissionPaise,
+          netEarningsPaise: providerCommissionPaise,
+          categoryBreakdown: breakdown,
           statusCounts,
-          providerConfig: getAdminProviderConfig(),
+          providerConfig,
+          providerHealth: {
+            status: providerHealthStatus,
+            mode: providerConfig.providerMode,
+            providerName: providerConfig.providerName,
+            latencyMs: Date.now() - startedAt,
+            checkedAt: new Date().toISOString(),
+          },
         },
       });
     } catch (error) {

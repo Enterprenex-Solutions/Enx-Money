@@ -11,6 +11,7 @@ const {
   TRANSACTION_STATUSES,
   maskAccountReference,
   hashAccountReference,
+  calculateProviderCommissionPaise,
 } = require('../services/billPayment/billProvider.adapter');
 
 const STORE_FILE = process.env.NODE_ENV === 'test'
@@ -21,6 +22,7 @@ const quotesStore = new Map();
 const txStore = new Map();
 const idempotencyStore = new Map();
 const auditStore = new Map();
+const savedBillersStore = new Map();
 
 function loadDiskStore() {
   if (process.env.NODE_ENV === 'test') return;
@@ -37,6 +39,11 @@ function loadDiskStore() {
           const list = auditStore.get(log.transactionId) || [];
           list.push(log);
           auditStore.set(log.transactionId, list);
+        }
+      }
+      if (Array.isArray(parsed.savedBillers)) {
+        for (const sb of parsed.savedBillers) {
+          if (sb && sb.id) savedBillersStore.set(sb.id, sb);
         }
       }
     }
@@ -57,6 +64,7 @@ function saveDiskStore() {
       JSON.stringify({
         transactions: Array.from(txStore.values()).slice(-1000),
         auditLogs: allLogs.slice(-3000),
+        savedBillers: Array.from(savedBillersStore.values()).slice(-1000),
       }, null, 2)
     );
   } catch (_) {
@@ -219,6 +227,8 @@ class BillPaymentModel {
       rawAccountRef: String(accountReference || '').trim(),
       customerParams: { ...customerParams },
       amountPaise: amount,
+      convenienceFeePaise: 0,
+      providerCommissionPaise: calculateProviderCommissionPaise(category, amount),
       currency,
       paymentMethod,
       gatewayOrderId,
@@ -429,6 +439,7 @@ class BillPaymentModel {
       gatewayPaymentId: tx.gatewayPaymentId,
       providerTxRef: tx.providerTxRef,
       providerResponseRef: tx.providerResponseRef,
+      convenienceFeePaise: tx.convenienceFeePaise || 0,
       status: tx.status,
       refundStatus: tx.refundStatus,
       refundRef: tx.refundRef,
@@ -439,12 +450,77 @@ class BillPaymentModel {
     };
   }
 
+  static saveBiller(userId, { category, billerId, billerName, accountReference, customerParams = {}, nickname = '' }) {
+    if (!userId) fail('Authentication required', 401);
+    const uid = String(userId);
+    const rawRef = String(accountReference || '').trim();
+    if (!category || !billerId || !rawRef) {
+      fail('category, billerId and accountReference are required to save a biller', 400);
+    }
+
+    const accountHash = hashAccountReference(rawRef);
+    const nowIso = new Date().toISOString();
+
+    for (const existing of savedBillersStore.values()) {
+      if (existing.userId === uid && existing.billerId === billerId && existing.accountHash === accountHash) {
+        existing.nickname = nickname ? String(nickname).trim().slice(0, 50) : existing.nickname;
+        existing.customerParams = { ...customerParams };
+        existing.updatedAt = nowIso;
+        saveDiskStore();
+        return publicTransaction(existing);
+      }
+    }
+
+    const id = randomUUID();
+    const record = {
+      id,
+      userId: uid,
+      category: String(category).toUpperCase(),
+      billerId: String(billerId).toUpperCase(),
+      billerName: String(billerName || billerId),
+      nickname: String(nickname || billerName || billerId).trim().slice(0, 50),
+      maskedAccountRef: maskAccountReference(rawRef),
+      accountHash,
+      rawAccountRef: rawRef,
+      customerParams: { ...customerParams },
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    savedBillersStore.set(id, record);
+    saveDiskStore();
+    return publicTransaction(record);
+  }
+
+  static listSavedBillers(userId) {
+    if (!userId) fail('Authentication required', 401);
+    const uid = String(userId);
+    return Array.from(savedBillersStore.values())
+      .filter((sb) => sb.userId === uid)
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+      .map(publicTransaction);
+  }
+
+  static getSavedBillerRaw(id, userId) {
+    const sb = savedBillersStore.get(id);
+    if (!sb || sb.userId !== String(userId)) return null;
+    return sb;
+  }
+
+  static deleteSavedBiller(id, userId) {
+    const sb = savedBillersStore.get(id);
+    if (!sb || sb.userId !== String(userId)) fail('Saved biller not found', 404);
+    savedBillersStore.delete(id);
+    saveDiskStore();
+    return true;
+  }
+
   static _resetTestStore() {
     if (process.env.NODE_ENV === 'test') {
       quotesStore.clear();
       txStore.clear();
       idempotencyStore.clear();
       auditStore.clear();
+      savedBillersStore.clear();
     }
   }
 }

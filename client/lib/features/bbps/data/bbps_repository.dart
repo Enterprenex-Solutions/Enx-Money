@@ -136,4 +136,40 @@ class BbpsRepository {
     );
     return Map<String, dynamic>.from(data as Map);
   }
+
+  Future<List<Map<String, dynamic>>> getSavedBillers() async {
+    final data = _verifiedData(await _apiClient.get('/api/v1/bill-payments/saved-billers'));
+    final list = (data as Map)['savedBillers'] as List? ?? const [];
+    return list.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+  }
+
+  Future<Map<String, dynamic>> saveBiller({
+    required String category,
+    required String billerId,
+    String? billerName,
+    required String accountReference,
+    Map<String, dynamic>? customerParams,
+    String? nickname,
+  }) async {
+    final data = _verifiedData(
+      await _apiClient.post(
+        '/api/v1/bill-payments/saved-billers',
+        body: {
+          'category': category,
+          'billerId': billerId,
+          if (billerName != null) 'billerName': billerName,
+          'accountReference': accountReference,
+          if (customerParams != null) 'customerParams': customerParams,
+          if (nickname != null && nickname.trim().isNotEmpty) 'nickname': nickname.trim(),
+        },
+      ),
+    );
+    return Map<String, dynamic>.from((data as Map)['savedBiller'] as Map);
+  }
+
+  Future<void> deleteSavedBiller(String id) async {
+    _verifiedData(
+      await _apiClient.delete('/api/v1/bill-payments/saved-billers/${Uri.encodeComponent(id)}'),
+    );
+  }
 }

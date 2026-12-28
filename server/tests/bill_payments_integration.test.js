@@ -54,22 +54,25 @@ describe('ENX Money — Third-Party Bill Payments & Recharge Integration', () =>
     process.env.BILL_PAYMENT_PROVIDER = 'mock';
   });
 
-  test('Catalog exposes all 11 categories & telecom operators (Jio, Airtel, Vi, BSNL)', async () => {
+  test('Catalog exposes all 14 categories & telecom operators (Jio, Airtel, Vi, BSNL)', async () => {
     const catRes = await request(app).get('/api/bill-payments/categories');
     expect(catRes.status).toBe(200);
-    expect(catRes.body.data.categories).toHaveLength(11);
+    expect(catRes.body.data.categories).toHaveLength(14);
     expect(catRes.body.data.categories.map((c) => c.id)).toEqual(
       expect.arrayContaining([
         'MOBILE_RECHARGE',
+        'DTH',
+        'DATA_CARD',
         'ELECTRICITY',
         'LPG_GAS',
         'PIPED_GAS',
         'WATER',
-        'DTH',
         'BROADBAND',
         'LANDLINE',
         'FASTAG',
         'INSURANCE',
+        'LOAN_REPAYMENT',
+        'CREDIT_CARD',
         'OTHER_BBPS',
       ])
     );
@@ -528,5 +531,108 @@ describe('ENX Money — Third-Party Bill Payments & Recharge Integration', () =>
       .set('Authorization', `Bearer ${userToken}`)
       .send({ transactionId: 'any' });
     expect(simRes.status).toBe(403);
+  });
+
+  test('13. PhonePe-grade features: 7 Mobile plan tabs, LPG booking info, Electricity billingPeriod, DataCard/Loan/Card, Saved Billers & Admin Earnings', async () => {
+    // 7 Mobile plan tabs + rich plan details
+    const plansRes = await request(app).get('/api/recharge/plans?operator=JIO&type=PREPAID');
+    expect(plansRes.status).toBe(200);
+    expect(plansRes.body.data.categories).toEqual([
+      'Popular', 'Unlimited', 'Data', 'Validity', 'Annual', 'Top-up', 'Special Plans',
+    ]);
+    const firstPlan = plansRes.body.data.plans[0];
+    expect(firstPlan.dailyData).toBeDefined();
+    expect(firstPlan.calling).toBeDefined();
+    expect(firstPlan.sms).toBeDefined();
+
+    // Electricity 8-field bill fetch with ₹0 convenience fee
+    const elecFetch = await request(app)
+      .post('/api/bill-payments/fetch-bill')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        category: 'ELECTRICITY',
+        billerId: 'MSEDCL',
+        customerParams: { consumerNumber: '170012345678', billingUnit: '4120' },
+      });
+    expect(elecFetch.status).toBe(200);
+    expect(elecFetch.body.data.billingPeriod).toBeTruthy();
+    expect(elecFetch.body.data.outstandingAmountPaise).toBe(148500);
+    expect(elecFetch.body.data.convenienceFeePaise).toBe(0);
+
+    // LPG booking info
+    const lpgFetch = await request(app)
+      .post('/api/bill-payments/fetch-bill')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        category: 'LPG_GAS',
+        billerId: 'INDANE_LPG',
+        customerParams: { consumerNumber: '9876543210' },
+      });
+    expect(lpgFetch.status).toBe(200);
+    expect(lpgFetch.body.data.lpgBookingInfo.cylinderType).toContain('14.2 Kg');
+
+    // Data Card, Loan Repayment, Credit Card fetch/plans
+    const dcPlans = await request(app).get('/api/recharge/plans?operator=JIOFI_DATACARD&rechargeType=DATA_CARD');
+    expect(dcPlans.status).toBe(200);
+    expect(dcPlans.body.data.plans.length).toBeGreaterThan(0);
+
+    const loanFetch = await request(app)
+      .post('/api/bill-payments/fetch-bill')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ category: 'LOAN_REPAYMENT', billerId: 'BAJAJ_FINSERV', customerParams: { consumerNumber: 'BFL90812345' } });
+    expect(loanFetch.status).toBe(200);
+
+    const cardFetch = await request(app)
+      .post('/api/bill-payments/fetch-bill')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ category: 'CREDIT_CARD', billerId: 'HDFC_CARD', customerParams: { consumerNumber: '4821', mobileNumber: '9876543210' } });
+    expect(cardFetch.status).toBe(200);
+
+    // Save Biller -> List Masked -> Fetch via savedBillerId -> Initiate -> Verify -> Admin summary commission/health
+    const saveRes = await request(app)
+      .post('/api/bill-payments/saved-billers')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        category: 'ELECTRICITY',
+        billerId: 'MSEDCL',
+        customerParams: { consumerNumber: '170012345678', billingUnit: '4120' },
+        nickname: 'Home Electricity',
+      });
+    expect(saveRes.status).toBe(201);
+    const savedId = saveRes.body.data.savedBiller.id;
+    expect(saveRes.body.data.savedBiller.maskedAccountRef).toBe('********5678');
+
+    const repeatFetch = await request(app)
+      .post('/api/bill-payments/fetch-bill')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ savedBillerId: savedId });
+    expect(repeatFetch.status).toBe(200);
+
+    const initRes = await request(app)
+      .post('/api/bill-payments/initiate')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ category: 'ELECTRICITY', billerId: 'MSEDCL', quoteId: repeatFetch.body.data.quoteId, paymentMethod: 'UPI_PHONEPE' });
+    expect(initRes.status).toBe(201);
+    expect(initRes.body.data.payment.convenience_fee_paise).toBe(0);
+
+    const tx = initRes.body.data.transaction;
+    await request(app)
+      .post('/api/bill-payments/payment/verify')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ transactionId: tx.id, order_id: initRes.body.data.payment.order_id, payment_id: 'pay_adm_1', razorpay_signature: signGateway(initRes.body.data.payment.order_id, 'pay_adm_1') });
+
+    const sumRes = await request(app)
+      .get('/api/admin/bill-payments/summary')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(sumRes.status).toBe(200);
+    expect(sumRes.body.data.convenienceFeePaise).toBe(0);
+    expect(sumRes.body.data.providerCommissionPaise).toBeGreaterThan(0);
+    expect(sumRes.body.data.categoryBreakdown.ELECTRICITY.count).toBeGreaterThanOrEqual(1);
+    expect(sumRes.body.data.providerHealth.status).toBe('HEALTHY');
+
+    const delRes = await request(app)
+      .delete(`/api/bill-payments/saved-billers/${savedId}`)
+      .set('Authorization', `Bearer ${userToken}`);
+    expect(delRes.status).toBe(200);
   });
 });

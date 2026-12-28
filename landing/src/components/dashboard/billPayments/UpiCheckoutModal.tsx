@@ -232,14 +232,23 @@ export const UpiCheckoutModal: React.FC<UpiCheckoutModalProps> = ({ request, onC
         </div>
 
         <div className="p-6 space-y-4">
-          {/* Amount Summary */}
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 flex items-center justify-between">
-            <div>
-              <div className="text-[11px] text-slate-500 font-medium">{request.billerName}</div>
-              <div className="text-xs font-mono font-bold text-slate-800">{request.accountReference}</div>
+          {/* Amount Summary with Zero Convenience Fee */}
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-[11px] text-slate-500 font-medium">{request.billerName}</div>
+                <div className="text-xs font-mono font-bold text-slate-800">{request.accountReference}</div>
+              </div>
+              <div className="text-right text-xs font-bold text-slate-700">
+                Bill / Plan: ₹{(request.amountPaise / 100).toFixed(2)}
+              </div>
             </div>
-            <div className="text-right">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Total Payable</div>
+            <div className="flex items-center justify-between text-[11px] text-emerald-700 font-semibold">
+              <span>ENX Money Convenience Fee</span>
+              <span>₹0.00 (Zero Fee)</span>
+            </div>
+            <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
+              <div className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Total Payable</div>
               <div className="text-xl font-black text-blue-600">₹{(request.amountPaise / 100).toFixed(2)}</div>
             </div>
           </div>

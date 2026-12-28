@@ -4,15 +4,18 @@
 
 export type BillCategoryId =
   | 'MOBILE_RECHARGE'
+  | 'DTH'
+  | 'DATA_CARD'
   | 'ELECTRICITY'
   | 'LPG_GAS'
   | 'PIPED_GAS'
   | 'WATER'
-  | 'DTH'
   | 'BROADBAND'
   | 'LANDLINE'
   | 'FASTAG'
   | 'INSURANCE'
+  | 'LOAN_REPAYMENT'
+  | 'CREDIT_CARD'
   | 'OTHER_BBPS';
 
 export type BillTransactionStatus =
@@ -59,6 +62,10 @@ export interface RechargePlan {
   name: string;
   amountPaise: number;
   validity: string;
+  dailyData?: string;
+  totalData?: string;
+  calling?: string;
+  sms?: string;
   data?: string;
   voice?: string;
   benefits?: string;
@@ -66,18 +73,46 @@ export interface RechargePlan {
   simulated?: boolean;
 }
 
+export interface SavedBiller {
+  id: string;
+  category: BillCategoryId;
+  billerId: string;
+  billerName: string;
+  nickname: string;
+  maskedAccountRef: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface FetchedBill {
   billId: string;
   billNumber: string;
   customerName: string;
+  consumerNumber?: string;
+  maskedAccountRef?: string;
   billerId: string;
   billerName: string;
   category: BillCategoryId;
   billDate: string;
   dueDate: string;
+  billingPeriod?: string;
+  billAmountPaise?: number;
+  outstandingAmountPaise?: number;
+  convenienceFeePaise?: number;
   amountPaise: number;
   currency: string;
   partialPayAllowed?: boolean;
+  lpgBookingInfo?: {
+    cylinderType: string;
+    distributorName: string;
+    bookingEligible: boolean;
+    estimatedDelivery: string;
+  };
+  fastagAccountInfo?: {
+    tagStatus: string;
+    currentBalancePaise: number;
+    vehicleClass: string;
+  };
   quoteId: string;
   expiresAt: number;
   simulated?: boolean;
@@ -248,6 +283,27 @@ export const billPaymentApi = {
 
   getReceipt: (id: string) =>
     requestJson<Record<string, unknown>>(`/api/bill-payments/transactions/${encodeURIComponent(id)}/receipt`),
+
+  getSavedBillers: () =>
+    requestJson<{ savedBillers: SavedBiller[]; total: number }>('/api/bill-payments/saved-billers'),
+
+  saveBiller: (payload: {
+    category: BillCategoryId;
+    billerId: string;
+    billerName?: string;
+    accountReference: string;
+    customerParams?: Record<string, string>;
+    nickname?: string;
+  }) =>
+    requestJson<{ savedBiller: SavedBiller }>('/api/bill-payments/saved-billers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteSavedBiller: (id: string) =>
+    requestJson<{ id: string }>(`/api/bill-payments/saved-billers/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 
   // Admin endpoints
   adminListTransactions: (params: Record<string, string> = {}) => {

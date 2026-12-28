@@ -59,6 +59,8 @@ export const BillAdminPanel: React.FC = () => {
   }
 
   const providerConfig = (summary?.providerConfig as Record<string, unknown>) || {};
+  const providerHealth = (summary?.providerHealth as Record<string, unknown>) || {};
+  const breakdown = (summary?.categoryBreakdown as Record<string, { count: number; volumePaise: number }>) || {};
 
   return (
     <div className="space-y-5">
@@ -69,28 +71,59 @@ export const BillAdminPanel: React.FC = () => {
           <div className="text-xl font-black text-slate-900 mt-1">
             ₹{(Number(summary?.totalVolumePaise || 0) / 100).toFixed(2)}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">{String(summary?.totalTransactions || 0)} Transactions</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {String(summary?.totalTransactions || 0)} Tx • {String(summary?.successCount || 0)} Successful
+          </div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="text-[11px] font-bold text-amber-600 uppercase">Pending Settlement</div>
-          <div className="text-xl font-black text-amber-600 mt-1">{String(summary?.pendingCount || 0)}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Needs reconciliation</div>
-        </div>
-        <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="text-[11px] font-bold text-rose-600 uppercase">Failed Transactions</div>
-          <div className="text-xl font-black text-rose-600 mt-1">{String(summary?.failedCount || 0)}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Check refunds</div>
-        </div>
-        <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="text-[11px] font-bold text-blue-600 uppercase">Provider Adapter</div>
-          <div className="text-sm font-black text-slate-900 mt-1 flex items-center gap-1.5">
-            <Settings2 className="w-4 h-4 text-blue-600" />
-            <span>{String(providerConfig.providerMode || 'mock').toUpperCase()}</span>
+          <div className="text-[11px] font-bold text-emerald-700 uppercase">ENX Net Earnings</div>
+          <div className="text-xl font-black text-emerald-700 mt-1">
+            ₹{(Number(summary?.netEarningsPaise || 0) / 100).toFixed(2)}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
-            Live creds: {providerConfig.liveCredentialsReady ? 'Configured' : 'Pending'}
+            Provider Commission • Customer Fee: ₹0
           </div>
         </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-4">
+          <div className="text-[11px] font-bold text-amber-600 uppercase">Pending / Failed</div>
+          <div className="text-xl font-black text-amber-600 mt-1">
+            {String(summary?.pendingCount || 0)} / <span className="text-rose-600">{String(summary?.failedCount || 0)}</span>
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Reconcile pending or refund failed</div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-4">
+          <div className="text-[11px] font-bold text-blue-600 uppercase">Provider API Health</div>
+          <div className="text-sm font-black text-slate-900 mt-1 flex items-center gap-1.5">
+            <Settings2 className="w-4 h-4 text-blue-600" />
+            <span>{String(providerHealth.status || 'HEALTHY')} ({String(providerConfig.providerMode || 'mock').toUpperCase()})</span>
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            Latency: {String(providerHealth.latencyMs || 0)}ms • Creds: {providerConfig.liveCredentialsReady ? 'Ready' : 'Sandbox'}
+          </div>
+        </div>
+      </div>
+
+      {/* Category Breakdown Row */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          { key: 'MOBILE_RECHARGE', label: 'Mobile Recharge' },
+          { key: 'ELECTRICITY', label: 'Electricity Bills' },
+          { key: 'GAS', label: 'Gas (LPG + Piped)' },
+          { key: 'FINANCIAL', label: 'FASTag / Loan / Card' },
+        ].map((item) => {
+          const stats = breakdown[item.key] || { count: 0, volumePaise: 0 };
+          return (
+            <div key={item.key} className="bg-white rounded-xl border border-slate-200 px-4 py-3 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-semibold text-slate-500">{item.label}</div>
+                <div className="text-sm font-black text-slate-900">₹{(stats.volumePaise / 100).toFixed(2)}</div>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[11px] font-bold">
+                {stats.count} tx
+              </span>
+            </div>
+          );
+        })}
       </div>
 
       {/* Filters & Export */}
@@ -103,15 +136,18 @@ export const BillAdminPanel: React.FC = () => {
             <select value={category} onChange={(e) => setCategory(e.target.value)} className="px-2.5 py-1.5 text-xs rounded-xl border border-slate-200 bg-white">
               <option value="ALL">All Categories</option>
               <option value="MOBILE_RECHARGE">Mobile Recharge</option>
+              <option value="DTH">DTH</option>
+              <option value="DATA_CARD">Data Card</option>
               <option value="ELECTRICITY">Electricity</option>
               <option value="LPG_GAS">LPG Gas</option>
               <option value="PIPED_GAS">Piped Gas</option>
               <option value="WATER">Water</option>
-              <option value="DTH">DTH</option>
               <option value="BROADBAND">Broadband</option>
               <option value="LANDLINE">Landline</option>
               <option value="FASTAG">FASTag</option>
               <option value="INSURANCE">Insurance</option>
+              <option value="LOAN_REPAYMENT">Loan Repayment</option>
+              <option value="CREDIT_CARD">Credit Card</option>
               <option value="OTHER_BBPS">Other BBPS</option>
             </select>
             <select value={status} onChange={(e) => setStatus(e.target.value)} className="px-2.5 py-1.5 text-xs rounded-xl border border-slate-200 bg-white">

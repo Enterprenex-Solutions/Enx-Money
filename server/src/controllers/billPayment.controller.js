@@ -105,18 +105,30 @@ class BillPaymentController {
   static async fetchBill(req, res, next) {
     try {
       const adapter = getProviderAdapter();
-      const bill = await adapter.fetchBill(req.body || {});
+      const body = { ...(req.body || {}) };
+      if (body.savedBillerId) {
+        const sb = BillPaymentModel.getSavedBillerRaw(body.savedBillerId, req.user.id);
+        if (!sb) {
+          return errorResponse(res, { statusCode: 404, message: 'Saved biller not found' });
+        }
+        body.category = sb.category;
+        body.billerId = sb.billerId;
+        body.accountReference = sb.rawAccountRef;
+        body.customerParams = { ...sb.customerParams, ...(body.customerParams || {}) };
+      }
+
+      const bill = await adapter.fetchBill(body);
       const accountReference =
-        req.body?.accountReference ||
-        req.body?.customerParams?.consumerNumber ||
-        req.body?.customerParams?.mobileNumber;
+        body.accountReference ||
+        body.customerParams?.consumerNumber ||
+        body.customerParams?.mobileNumber;
 
       const quote = BillPaymentModel.createQuote(req.user.id, {
         category: bill.category,
         billerId: bill.billerId,
         billerName: bill.billerName,
         accountReference,
-        customerParams: req.body?.customerParams || { consumerNumber: accountReference },
+        customerParams: body.customerParams || { consumerNumber: accountReference },
         billSummary: bill,
         amountPaise: bill.amountPaise,
         currency: bill.currency || 'INR',
@@ -128,6 +140,7 @@ class BillPaymentController {
         message: 'Outstanding bill fetched successfully',
         data: {
           ...bill,
+          convenienceFeePaise: 0,
           quoteId: quote.id,
           expiresAt: quote.expiresAt,
         },
@@ -149,7 +162,22 @@ class BillPaymentController {
       }
 
       const adapter = getProviderAdapter();
-      const body = req.body || {};
+      const body = { ...(req.body || {}) };
+      if (body.savedBillerId && !body.quoteId) {
+        const sb = BillPaymentModel.getSavedBillerRaw(body.savedBillerId, userId);
+        if (!sb) {
+          return errorResponse(res, { statusCode: 404, message: 'Saved biller not found' });
+        }
+        body.category = sb.category;
+        body.billerId = sb.billerId;
+        body.operator = sb.billerId;
+        body.accountReference = sb.rawAccountRef;
+        if (sb.category === 'MOBILE_RECHARGE') {
+          body.mobileNumber = sb.rawAccountRef;
+        }
+        body.customerParams = { ...sb.customerParams, ...(body.customerParams || {}) };
+      }
+
       const idempotencyKey =
         req.headers['x-idempotency-key'] ||
         req.headers['idempotency-key'] ||
@@ -166,6 +194,7 @@ class BillPaymentController {
       let resolvedAmountPaise;
       let resolvedQuoteId = null;
 
+      const reqCat = String(body.category || '').toUpperCase();
       if (body.quoteId) {
         const quote = BillPaymentModel.getQuote(userId, body.quoteId);
         if (!quote) {
@@ -180,12 +209,14 @@ class BillPaymentController {
           ? Number(body.customAmountPaise)
           : quote.amountPaise;
         resolvedQuoteId = quote.id;
-      } else if (String(body.category || '').toUpperCase() === 'MOBILE_RECHARGE' || String(body.category || '').toUpperCase() === 'DTH') {
-        const cat = String(body.category || 'MOBILE_RECHARGE').toUpperCase();
+      } else if (['MOBILE_RECHARGE', 'DTH', 'DATA_CARD'].includes(reqCat)) {
+        const cat = reqCat || 'MOBILE_RECHARGE';
         const op = String(body.operator || body.billerId || '').toUpperCase();
         const ref = String(body.mobileNumber || body.accountReference || body.customerParams?.consumerNumber || '').trim();
 
-        const rechargeTypeVal = String(body.rechargeType || resolvedParams.rechargeType || 'PREPAID').toUpperCase();
+        const rechargeTypeVal = String(
+          body.rechargeType || resolvedParams.rechargeType || (cat === 'MOBILE_RECHARGE' ? 'PREPAID' : cat)
+        ).toUpperCase();
         const validation = await adapter.validateAccount({
           category: cat,
           billerId: op,
@@ -200,7 +231,7 @@ class BillPaymentController {
 
         const plansPayload = await adapter.getRechargePlans({
           operator: op,
-          rechargeType: body.rechargeType || resolvedParams.rechargeType || 'PREPAID',
+          rechargeType: rechargeTypeVal,
         });
         const selectedPlan = (plansPayload.plans || []).find((p) => p.id === body.planId);
         if (!selectedPlan && !body.amountPaise) {
@@ -211,7 +242,7 @@ class BillPaymentController {
         resolvedBillerId = validation.billerId;
         resolvedBillerName = validation.billerName;
         resolvedAccountRef = validation.accountReference;
-        resolvedParams = { ...resolvedParams, planId: body.planId || null, rechargeType: body.rechargeType || 'PREPAID' };
+        resolvedParams = { ...resolvedParams, planId: body.planId || null, rechargeType: rechargeTypeVal };
         resolvedAmountPaise = selectedPlan ? selectedPlan.amountPaise : Number(body.amountPaise);
       } else {
         // Direct bill payment initiation (validates + fetches bill server-side so client cannot tamper amount)
@@ -299,6 +330,9 @@ class BillPaymentController {
             intent_id: intent.id,
             order_id: gatewayOrder.id,
             amount: intent.amount,
+            bill_amount_paise: intent.amount,
+            convenience_fee_paise: 0,
+            total_payable_paise: intent.amount,
             currency: 'INR',
             key_id: isSim ? null : keyId,
             upi_apps: SUPPORTED_UPI_APPS,
@@ -741,6 +775,68 @@ class BillPaymentController {
         statusCode: 200,
         message: 'Webhook processed',
         data: { transaction: updated },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async listSavedBillers(req, res, next) {
+    try {
+      const savedBillers = BillPaymentModel.listSavedBillers(req.user.id);
+      return successResponse(res, {
+        statusCode: 200,
+        message: 'Saved billers retrieved',
+        data: { savedBillers, total: savedBillers.length },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async saveBiller(req, res, next) {
+    try {
+      const body = req.body || {};
+      const accountRef =
+        body.accountReference ||
+        body.mobileNumber ||
+        body.customerParams?.consumerNumber ||
+        body.customerParams?.mobileNumber;
+
+      const adapter = getProviderAdapter();
+      const validated = await adapter.validateAccount({
+        category: body.category,
+        billerId: body.billerId || body.operator,
+        accountReference: accountRef,
+        customerParams: body.customerParams || { consumerNumber: accountRef },
+      });
+
+      const saved = BillPaymentModel.saveBiller(req.user.id, {
+        category: validated.category,
+        billerId: validated.billerId,
+        billerName: body.billerName || validated.billerName,
+        accountReference: validated.accountReference,
+        customerParams: body.customerParams || { consumerNumber: validated.accountReference },
+        nickname: body.nickname || validated.customerName || validated.billerName,
+      });
+
+      return successResponse(res, {
+        statusCode: 201,
+        message: 'Biller saved for quick payments',
+        data: { savedBiller: saved },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async deleteSavedBiller(req, res, next) {
+    try {
+      BillPaymentModel.deleteSavedBiller(req.params.id, req.user.id);
+      return successResponse(res, {
+        statusCode: 200,
+        message: 'Saved biller removed',
+        data: { id: req.params.id },
       });
     } catch (error) {
       next(error);

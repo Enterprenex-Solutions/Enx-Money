@@ -6,17 +6,44 @@ const crypto = require('crypto');
 
 const BILL_CATEGORIES = [
   { id: 'MOBILE_RECHARGE', name: 'Mobile Recharge', group: 'RECHARGE', supportsPlanBrowse: true, supportsBillFetch: false },
-  { id: 'ELECTRICITY', name: 'Electricity Bill', group: 'UTILITY', supportsPlanBrowse: false, supportsBillFetch: true },
-  { id: 'LPG_GAS', name: 'LPG Gas Booking', group: 'GAS', supportsPlanBrowse: false, supportsBillFetch: true },
-  { id: 'PIPED_GAS', name: 'Piped Gas Bill', group: 'GAS', supportsPlanBrowse: false, supportsBillFetch: true },
-  { id: 'WATER', name: 'Water Bill', group: 'UTILITY', supportsPlanBrowse: false, supportsBillFetch: true },
   { id: 'DTH', name: 'DTH Recharge', group: 'RECHARGE', supportsPlanBrowse: true, supportsBillFetch: false },
-  { id: 'BROADBAND', name: 'Broadband', group: 'TELECOM', supportsPlanBrowse: false, supportsBillFetch: true },
-  { id: 'LANDLINE', name: 'Landline', group: 'TELECOM', supportsPlanBrowse: false, supportsBillFetch: true },
-  { id: 'FASTAG', name: 'FASTag Recharge', group: 'TRANSIT', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'DATA_CARD', name: 'Data Card Recharge', group: 'RECHARGE', supportsPlanBrowse: true, supportsBillFetch: false },
+  { id: 'ELECTRICITY', name: 'Electricity Bill', group: 'UTILITY', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'LPG_GAS', name: 'LPG Gas Cylinder', group: 'UTILITY', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'PIPED_GAS', name: 'Piped Gas', group: 'UTILITY', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'WATER', name: 'Water Bill', group: 'UTILITY', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'BROADBAND', name: 'Broadband', group: 'UTILITY', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'LANDLINE', name: 'Landline', group: 'UTILITY', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'FASTAG', name: 'FASTag Recharge', group: 'FINANCE', supportsPlanBrowse: false, supportsBillFetch: true },
   { id: 'INSURANCE', name: 'Insurance Premium', group: 'FINANCE', supportsPlanBrowse: false, supportsBillFetch: true },
-  { id: 'OTHER_BBPS', name: 'Other BBPS Bill Payments', group: 'OTHER', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'LOAN_REPAYMENT', name: 'Loan Repayment', group: 'FINANCE', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'CREDIT_CARD', name: 'Credit Card Bill Payment', group: 'FINANCE', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'OTHER_BBPS', name: 'Other BBPS Bill Payments', group: 'FINANCE', supportsPlanBrowse: false, supportsBillFetch: true },
 ];
+
+const PROVIDER_COMMISSION_BPS = {
+  MOBILE_RECHARGE: 125, // 1.25% provider commission
+  DTH: 180,             // 1.80%
+  DATA_CARD: 140,       // 1.40%
+  ELECTRICITY: 25,      // 0.25%
+  LPG_GAS: 35,          // 0.35%
+  PIPED_GAS: 35,        // 0.35%
+  WATER: 25,            // 0.25%
+  BROADBAND: 60,        // 0.60%
+  LANDLINE: 50,         // 0.50%
+  FASTAG: 20,           // 0.20%
+  INSURANCE: 45,        // 0.45%
+  LOAN_REPAYMENT: 20,   // 0.20%
+  CREDIT_CARD: 15,      // 0.15%
+  OTHER_BBPS: 30,       // 0.30%
+};
+
+function calculateProviderCommissionPaise(category, amountPaise) {
+  const bps = PROVIDER_COMMISSION_BPS[String(category || '').toUpperCase()] || 25;
+  const amt = Number(amountPaise || 0);
+  if (!Number.isFinite(amt) || amt <= 0) return 0;
+  return Math.max(10, Math.round((amt * bps) / 10000));
+}
 
 const TRANSACTION_STATUSES = [
   'INITIATED',
@@ -197,6 +224,7 @@ module.exports = {
   BaseBillProviderAdapter,
   maskAccountReference,
   hashAccountReference,
+  calculateProviderCommissionPaise,
   getProviderAdapter,
   getAdminProviderConfig,
   updateAdminProviderConfig,
