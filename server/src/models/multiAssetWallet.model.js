@@ -8,43 +8,35 @@ class MultiAssetWalletModel {
       this._wallets.set(userId, {
         userId,
         fiat: {
-          inr: { currency: 'INR', symbol: '₹', balance: 148500.50, accountType: 'Primary Savings Account' },
-          usd: { currency: 'USD', symbol: '$', balance: 2450.00, accountType: 'Global Multi-Currency Vault' },
+          inr: { currency: 'INR', symbol: '₹', balance: 0, accountType: 'Primary Savings Account' },
+          usd: { currency: 'USD', symbol: '$', balance: 0, accountType: 'Global Multi-Currency Vault' },
         },
         cbdc: {
           currency: 'e₹',
           name: 'Digital Rupee (RBI CBDC)',
           symbol: 'e₹',
-          balance: 15400.00,
+          balance: 0,
           walletId: `CBDC-IND-${Math.floor(100000 + Math.random() * 900000)}`,
-          denominations: {
-            '2000': 4,
-            '500': 10,
-            '200': 10,
-            '100': 4,
-          },
+          denominations: {},
         },
         digitalAssets: {
           gold: {
             name: '24K 99.9% Pure Digital Gold',
             symbol: 'GOLD',
-            grams: 14.85,
+            grams: 0,
             liveRatePerGram: 7250.00, // ₹7,250 / gram
-            totalValue: 14.85 * 7250.00,
+            totalValue: 0,
             vaultPartner: 'Augmont Gold / MMTC-PAMP',
           },
           stablecoins: {
             name: 'Regulated USD Stablecoins (USDC)',
             symbol: 'USDC',
-            balance: 1250.00,
+            balance: 0,
             exchangeRateInr: 83.50,
-            totalValueInr: 1250.00 * 83.50,
+            totalValueInr: 0,
           },
         },
-        vaults: [
-          { id: 'v_emergency', name: 'Emergency Liquid Fund', targetAmount: 100000.00, currentAmount: 65000.00, yieldApy: '7.1% p.a.' },
-          { id: 'v_roundup', name: 'Auto Round-Up Savings', targetAmount: 25000.00, currentAmount: 12450.00, yieldApy: '6.5% p.a.' },
-        ],
+        vaults: [],
         updatedAt: new Date().toISOString(),
       });
     }

@@ -17,7 +17,15 @@ class AddMoneyScreen extends StatefulWidget {
 class _AddMoneyScreenState extends State<AddMoneyScreen> {
   final WalletRepository _walletRepo = WalletRepository();
   final TextEditingController _amountController = TextEditingController(text: '5000');
-  String _selectedMethod = 'BANK_UPI_IMPS';
+  // String _selectedMethod = 'BANK_UPI_IMPS';
+
+  // Razorpay payment methods shown
+  static const Map<String, List<String>> _checkoutMethods = {
+    'UPI': ['upi'],
+    'CARD_GATEWAY': ['card', 'netbanking'],
+  };
+  String _selectedMethod = 'UPI';
+
   String _targetAsset = 'INR';
   bool _isLoading = false;
 
@@ -46,11 +54,16 @@ class _AddMoneyScreenState extends State<AddMoneyScreen> {
         amountPaise: (amount * 100).round(),
         purpose: 'WALLET_TOPUP',
         description: 'Add money to wallet',
+        methods: _checkoutMethods[_selectedMethod] ?? const [],
+        methodsTitle: _getMethodName(_selectedMethod),
       );
       if (paymentId == null) return;
 
       // The server credited the wallet during verification.
-      await _walletRepo.getWallet();
+      // The payment succeeded even if this refresh fails.
+      try {
+        await _walletRepo.getWallet();
+      } catch (_) {}
       if (!mounted) return;
       _showDepositSuccessModal({'receipt': {'utr': paymentId}});
     } catch (e) {
@@ -62,14 +75,14 @@ class _AddMoneyScreenState extends State<AddMoneyScreen> {
 
   String _getMethodName(String code) {
     switch (code) {
-      case 'BANK_UPI_IMPS':
-        return 'Linked Bank Account (Instant UPI / IMPS)';
+      case 'UPI':
+        return 'UPI Payment';
       case 'SALARY_DIRECT':
         return 'Salary Direct Deposit (Virtual Payroll Account)';
       case 'CASH_DEPOSIT':
         return 'Cash-in Deposit (CDM / Partner Store Kiosk)';
       case 'CARD_GATEWAY':
-        return 'Debit / Credit Card Gateway';
+        return 'Cards & Netbanking';
       case 'GOVT_PAYOUT':
         return 'Government DBT & Business Vendor Payout';
       default:
@@ -285,10 +298,10 @@ class _AddMoneyScreenState extends State<AddMoneyScreen> {
             const SizedBox(height: 12),
 
             _buildMethodOption(
-              code: 'BANK_UPI_IMPS',
-              title: 'Linked Bank Account',
-              subtitle: 'Instant transfer via UPI, AutoPay, or IMPS',
-              icon: Icons.account_balance_rounded,
+              code: 'UPI',
+              title: 'UPI Payment',
+              subtitle: 'Google Pay, PhonePe, Paytm and other UPI apps',
+              icon: Icons.qr_code_scanner_rounded,
               isDark: isDark,
               cardCol: cardCol,
               textCol: textCol,
@@ -297,36 +310,38 @@ class _AddMoneyScreenState extends State<AddMoneyScreen> {
             ),
             const SizedBox(height: 10),
 
-            _buildMethodOption(
-              code: 'SALARY_DIRECT',
-              title: 'Salary Direct Deposit',
-              subtitle: 'Virtual account number & IFSC for employer payroll',
-              icon: Icons.work_outline_rounded,
-              isDark: isDark,
-              cardCol: cardCol,
-              textCol: textCol,
-              subtextCol: subtextCol,
-              borderCol: borderCol,
-            ),
-            const SizedBox(height: 10),
 
-            _buildMethodOption(
-              code: 'CASH_DEPOSIT',
-              title: 'Cash Deposit (Store / CDM)',
-              subtitle: 'Deposit cash at partner kiosks & CDM machines',
-              icon: Icons.local_atm_rounded,
-              isDark: isDark,
-              cardCol: cardCol,
-              textCol: textCol,
-              subtextCol: subtextCol,
-              borderCol: borderCol,
-            ),
-            const SizedBox(height: 10),
+            // Commenting out the salary and cash option enable when required
+            // _buildMethodOption(
+            //   code: 'SALARY_DIRECT',
+            //   title: 'Salary Direct Deposit',
+            //   subtitle: 'Virtual account number & IFSC for employer payroll',
+            //   icon: Icons.work_outline_rounded,
+            //   isDark: isDark,
+            //   cardCol: cardCol,
+            //   textCol: textCol,
+            //   subtextCol: subtextCol,
+            //   borderCol: borderCol,
+            // ),
+            // const SizedBox(height: 10),
+
+            // _buildMethodOption(
+            //   code: 'CASH_DEPOSIT',
+            //   title: 'Cash Deposit (Store / CDM)',
+            //   subtitle: 'Deposit cash at partner kiosks & CDM machines',
+            //   icon: Icons.local_atm_rounded,
+            //   isDark: isDark,
+            //   cardCol: cardCol,
+            //   textCol: textCol,
+            //   subtextCol: subtextCol,
+            //   borderCol: borderCol,
+            // ),
+            // const SizedBox(height: 10),
 
             _buildMethodOption(
               code: 'CARD_GATEWAY',
-              title: 'Debit / Credit Card',
-              subtitle: 'Visa, Mastercard, RuPay instant checkout',
+              title: 'Cards & Netbanking',
+              subtitle: 'Debit / credit card or your bank login',
               icon: Icons.credit_card_rounded,
               isDark: isDark,
               cardCol: cardCol,
@@ -336,17 +351,18 @@ class _AddMoneyScreenState extends State<AddMoneyScreen> {
             ),
             const SizedBox(height: 10),
 
-            _buildMethodOption(
-              code: 'GOVT_PAYOUT',
-              title: 'Govt DBT & Business Payout',
-              subtitle: 'Direct Benefit Transfer and vendor payouts',
-              icon: Icons.account_balance_wallet_rounded,
-              isDark: isDark,
-              cardCol: cardCol,
-              textCol: textCol,
-              subtextCol: subtextCol,
-              borderCol: borderCol,
-            ),
+            // Commenting out this as well uncomment and use whenever required 
+            // _buildMethodOption(
+            //   code: 'GOVT_PAYOUT',
+            //   title: 'Govt DBT & Business Payout',
+            //   subtitle: 'Direct Benefit Transfer and vendor payouts',
+            //   icon: Icons.account_balance_wallet_rounded,
+            //   isDark: isDark,
+            //   cardCol: cardCol,
+            //   textCol: textCol,
+            //   subtextCol: subtextCol,
+            //   borderCol: borderCol,
+            // ),
 
             const SizedBox(height: 30),
 

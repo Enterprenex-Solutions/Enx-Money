@@ -322,7 +322,8 @@ class PaymentGatewayService {
     String description = 'ENX Money Payment',
     String userContact = '',
     String userEmail = '',
-    bool isUpiIntentOnly = false,
+    List<String> methods = const [],
+    String methodsTitle = 'Payment options',
     VoidCallback? onSuccess,
   }) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -367,11 +368,29 @@ class PaymentGatewayService {
       'retry': {'enabled': false},
     };
 
-    if (isUpiIntentOnly) {
-      options['method'] = 'upi';
-      options['upi'] = {'flow': 'intent'};
-    } else {
-      options['method'] = {'card': true, 'netbanking': true, 'wallet': true, 'upi': true};
+    // if (isUpiIntentOnly) {
+    //   options['method'] = 'upi';
+    //   options['upi'] = {'flow': 'intent'};
+    // } else {
+    //   options['method'] = {'card': true, 'netbanking': true, 'wallet': true, 'upi': true};
+    // }
+
+    // Show only the chosen payment methods. An empty list shows everything.
+    if (methods.isNotEmpty) {
+      options['config'] = {
+        'display': {
+          'blocks': {
+            'enx': {
+              'name': methodsTitle,
+              'instruments': [
+                for (final method in methods) {'method': method},
+              ],
+            },
+          },
+          'sequence': ['block.enx'],
+          'preferences': {'show_default_blocks': false},
+        },
+      };
     }
 
     final CheckoutOrder createdOrder = order;

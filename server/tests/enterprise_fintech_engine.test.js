@@ -2,6 +2,11 @@ const request = require('supertest');
 const app = require('../src/app');
 
 describe('Enterprise Fintech & Banking Architecture Test Suite (Modules 1 - 6)', () => {
+  beforeAll(() => {
+    // Wallets start at zero, so give the test user money to spend
+    require('../src/models/multiAssetWallet.model').addMoney(1, { method: 'TEST', amount: 50000 });
+  });
+
   let aadhaarChallengeId;
 
   // --- MODULE 1: ONBOARDING & DIGITAL IDENTITY ---
