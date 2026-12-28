@@ -157,9 +157,16 @@ router.use(['/workforce', '/v1/workforce'], workforceRoutes);
 const portalRoutes = require('./portal.routes');
 router.use(['/portal', '/v1/portal'], portalRoutes);
 
-// 21. BBPS Mobile Recharge & Gas Bill Payment
+// 21. BBPS Mobile Recharge & Gas Bill Payment (Legacy QA Simulator)
 const bbpsRoutes = require('./bbps.routes');
 router.use(['/bbps', '/v1/bbps'], bbpsRoutes);
+
+// 22. Third-Party Bill Payments & Recharge Integration
+const billPaymentRoutes = require('./billPayment.routes');
+const BillPaymentController = require('../controllers/billPayment.controller');
+const { apiRateLimiter } = require('../middleware/rateLimiter.middleware');
+router.use(['/bill-payments', '/v1/bill-payments'], billPaymentRoutes);
+router.get(['/recharge/plans', '/v1/recharge/plans'], apiRateLimiter, BillPaymentController.getRechargePlans);
 
 module.exports = router;
 

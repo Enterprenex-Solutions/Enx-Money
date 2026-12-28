@@ -1,5 +1,6 @@
 const express = require('express');
 const AdminController = require('../controllers/admin.controller');
+const BillPaymentAdminController = require('../controllers/billPaymentAdmin.controller');
 const { authenticateToken, requireAdmin } = require('../middleware/auth.middleware');
 
 const router = express.Router();
@@ -30,5 +31,14 @@ router.get('/downloads', AdminController.getDownloads);
 // Rating & Review Analytics
 router.get('/ratings', AdminController.getRatings);
 router.get('/reviews', AdminController.getReviews);
+
+// Bill Payments & BBPS Administration
+router.get('/bill-payments/transactions', BillPaymentAdminController.listTransactions);
+router.get('/bill-payments/summary', BillPaymentAdminController.getSummary);
+router.get('/bill-payments/provider-config', BillPaymentAdminController.getProviderConfig);
+router.put('/bill-payments/provider-config', BillPaymentAdminController.updateProviderConfig);
+router.post('/bill-payments/transactions/:transaction_id/reconcile', BillPaymentAdminController.reconcileTransaction);
+router.post('/bill-payments/transactions/:transaction_id/refund', BillPaymentAdminController.refundTransaction);
+router.get('/bill-payments/export', BillPaymentAdminController.exportCsv);
 
 module.exports = router;

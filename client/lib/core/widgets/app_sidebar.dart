@@ -102,6 +102,16 @@ class _AppSidebarState extends State<AppSidebar> {
       tooltip: 'CGST, SGST, IGST tax invoice generator',
     ),
     SidebarMenuItem(
+      key: 'bill_payments',
+      title: 'Bill Payments & Recharge',
+      icon: Icons.bolt_outlined,
+      selectedIcon: Icons.bolt_rounded,
+      route: '/bill-payments',
+      badge: 'BBPS',
+      badgeColor: AppColors.primaryGreen,
+      tooltip: 'Mobile recharge, electricity, gas, FASTag & BBPS bills',
+    ),
+    SidebarMenuItem(
       key: 'inventory',
       title: 'Inventory & Stock',
       icon: Icons.inventory_2_outlined,

@@ -5,123 +5,135 @@ class BbpsRepository {
 
   dynamic _verifiedData(Map<String, dynamic> response) {
     if (response['success'] != true) {
-      throw Exception(response['message'] ?? 'BBPS request failed');
+      throw Exception(response['message'] ?? response['error'] ?? 'Bill payment request failed');
     }
-
-    if (response['simulated'] != true) {
-      throw Exception('Unverified BBPS environment');
-    }
-
-    return response['data'];
+    return response['data'] ?? response;
   }
 
-  List<Map<String, dynamic>> _list(Map<String, dynamic> response) {
-    final data = _verifiedData(response);
-
-    if (data is! List) {
-      throw Exception('Invalid BBPS response');
-    }
-
-    return data.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+  Future<Map<String, dynamic>> getCategories() async {
+    final data = _verifiedData(await _apiClient.get('/api/v1/bill-payments/categories'));
+    return Map<String, dynamic>.from(data as Map);
   }
 
-  Map<String, dynamic> _object(Map<String, dynamic> response) {
-    final data = _verifiedData(response);
-
-    if (data is! Map) {
-      throw Exception('Invalid BBPS response');
-    }
-
-    return Map<String, dynamic>.from(data);
+  Future<Map<String, dynamic>> getOperators({String? category, String? state}) async {
+    final params = <String, String>{};
+    if (category != null && category.isNotEmpty) params['category'] = category;
+    if (state != null && state.isNotEmpty && state != 'ALL') params['state'] = state;
+    final query = Uri(queryParameters: params).query;
+    final path = query.isEmpty ? '/api/v1/bill-payments/operators' : '/api/v1/bill-payments/operators?$query';
+    final data = _verifiedData(await _apiClient.get(path));
+    return Map<String, dynamic>.from(data as Map);
   }
 
-  Future<List<Map<String, dynamic>>> getOperators() async {
-    return _list(await _apiClient.get('/bbps/operators'));
-  }
-
-  Future<List<Map<String, dynamic>>> getPlans(String operator) async {
-    return _list(
-      await _apiClient.get('/bbps/plans/${Uri.encodeComponent(operator)}'),
+  Future<Map<String, dynamic>> detectOperator(String mobileNumber) async {
+    final data = _verifiedData(
+      await _apiClient.post('/api/v1/bill-payments/detect-operator', body: {'mobileNumber': mobileNumber}),
     );
+    return Map<String, dynamic>.from(data as Map);
   }
 
-  Future<List<Map<String, dynamic>>> getGasProviders() async {
-    return _list(await _apiClient.get('/bbps/gas-providers'));
-  }
-
-  Future<Map<String, dynamic>> createRechargeQuote({
+  Future<Map<String, dynamic>> getRechargePlans({
     required String operator,
-    required String mobileNumber,
-    required String planId,
+    String rechargeType = 'PREPAID',
+    String? planCategory,
   }) async {
-    return _object(
+    final params = <String, String>{
+      'operator': operator,
+      'type': rechargeType,
+      if (planCategory != null && planCategory.isNotEmpty) 'planCategory': planCategory,
+    };
+    final query = Uri(queryParameters: params).query;
+    final data = _verifiedData(await _apiClient.get('/api/v1/recharge/plans?$query'));
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> validateAccount(Map<String, dynamic> payload) async {
+    final data = _verifiedData(await _apiClient.post('/api/v1/bill-payments/validate', body: payload));
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchBill(Map<String, dynamic> payload) async {
+    final data = _verifiedData(await _apiClient.post('/api/v1/bill-payments/fetch-bill', body: payload));
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> initiatePayment(Map<String, dynamic> payload) async {
+    final data = _verifiedData(await _apiClient.post('/api/v1/bill-payments/initiate', body: payload));
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> verifyPayment({
+    required String transactionId,
+    required String orderId,
+    required String paymentId,
+    required String signature,
+  }) async {
+    final data = _verifiedData(
       await _apiClient.post(
-        '/bbps/quotes',
+        '/api/v1/bill-payments/payment/verify',
         body: {
-          'type': 'MOBILE_RECHARGE',
-          'operator': operator,
-          'mobileNumber': mobileNumber,
-          'planId': planId,
+          'transactionId': transactionId,
+          'order_id': orderId,
+          'payment_id': paymentId,
+          'razorpay_signature': signature,
         },
       ),
     );
+    return Map<String, dynamic>.from(data as Map);
   }
 
-  Future<Map<String, dynamic>> fetchGasBill({
-    required String providerId,
-    required String consumerNumber,
+  Future<Map<String, dynamic>> sandboxSimulatePayment({
+    required String transactionId,
+    required String orderId,
   }) async {
-    return _object(
+    final data = _verifiedData(
       await _apiClient.post(
-        '/bbps/quotes',
-        body: {
-          'type': 'GAS_BILL',
-          'providerId': providerId,
-          'consumerNumber': consumerNumber,
-        },
+        '/api/v1/bill-payments/payment/sandbox-simulate',
+        body: {'transactionId': transactionId, 'order_id': orderId},
       ),
     );
+    return Map<String, dynamic>.from(data as Map);
   }
 
-  Future<Map<String, dynamic>> simulatePayment(String quoteId) async {
-    return _object(
-      await _apiClient.post('/bbps/transactions', body: {'quoteId': quoteId}),
+  Future<Map<String, dynamic>> cancelPayment({
+    required String transactionId,
+    String? orderId,
+    String? reason,
+  }) async {
+    final data = _verifiedData(
+      await _apiClient.post(
+        '/api/v1/bill-payments/payment/cancel',
+        body: {'transactionId': transactionId, 'order_id': orderId, 'reason': reason},
+      ),
     );
+    return Map<String, dynamic>.from(data as Map);
   }
 
-  Future<List<Map<String, dynamic>>> getTransactions() async {
-    return _list(await _apiClient.get('/bbps/transactions'));
-  }
-
-  Future<Map<String, dynamic>> getTransaction(String id) async {
-    return _object(
-      await _apiClient.get('/bbps/transactions/${Uri.encodeComponent(id)}'),
-    );
+  Future<List<Map<String, dynamic>>> getTransactions({String? status}) async {
+    final qs = (status != null && status != 'ALL') ? '?status=${Uri.encodeComponent(status)}' : '';
+    final data = _verifiedData(await _apiClient.get('/api/v1/bill-payments/transactions$qs'));
+    final list = (data as Map)['transactions'] as List? ?? const [];
+    return list.map((item) => Map<String, dynamic>.from(item as Map)).toList();
   }
 
   Future<Map<String, dynamic>> reconcile(String id) async {
-    return _object(
-      await _apiClient.post(
-        '/bbps/transactions/${Uri.encodeComponent(id)}/reconcile',
-        body: {},
-      ),
+    final data = _verifiedData(
+      await _apiClient.post('/api/v1/bill-payments/transactions/${Uri.encodeComponent(id)}/reconcile', body: {}),
     );
+    return Map<String, dynamic>.from(data as Map);
   }
 
-  Future<Map<String, dynamic>> refund(String id) async {
-    return _object(
-      await _apiClient.post(
-        '/bbps/transactions/${Uri.encodeComponent(id)}/refund',
-        body: {},
-      ),
+  Future<Map<String, dynamic>> refund(String id, {String? reason}) async {
+    final data = _verifiedData(
+      await _apiClient.post('/api/v1/bill-payments/transactions/${Uri.encodeComponent(id)}/refund', body: {'reason': reason}),
     );
+    return Map<String, dynamic>.from(data as Map);
   }
 
   Future<Map<String, dynamic>> getReceipt(String id) async {
-    return _object(
-      await _apiClient.get(
-        '/bbps/transactions/${Uri.encodeComponent(id)}/receipt',
-      ),
+    final data = _verifiedData(
+      await _apiClient.get('/api/v1/bill-payments/transactions/${Uri.encodeComponent(id)}/receipt'),
     );
+    return Map<String, dynamic>.from(data as Map);
   }
 }

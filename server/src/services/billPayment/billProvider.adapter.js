@@ -1,0 +1,203 @@
+/**
+ * ENX Money — BBPS & Recharge Provider Adapter Contract
+ * Separates core billing/payment orchestration from provider-specific integrations.
+ */
+const crypto = require('crypto');
+
+const BILL_CATEGORIES = [
+  { id: 'MOBILE_RECHARGE', name: 'Mobile Recharge', group: 'RECHARGE', supportsPlanBrowse: true, supportsBillFetch: false },
+  { id: 'ELECTRICITY', name: 'Electricity Bill', group: 'UTILITY', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'LPG_GAS', name: 'LPG Gas Booking', group: 'GAS', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'PIPED_GAS', name: 'Piped Gas Bill', group: 'GAS', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'WATER', name: 'Water Bill', group: 'UTILITY', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'DTH', name: 'DTH Recharge', group: 'RECHARGE', supportsPlanBrowse: true, supportsBillFetch: false },
+  { id: 'BROADBAND', name: 'Broadband', group: 'TELECOM', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'LANDLINE', name: 'Landline', group: 'TELECOM', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'FASTAG', name: 'FASTag Recharge', group: 'TRANSIT', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'INSURANCE', name: 'Insurance Premium', group: 'FINANCE', supportsPlanBrowse: false, supportsBillFetch: true },
+  { id: 'OTHER_BBPS', name: 'Other BBPS Bill Payments', group: 'OTHER', supportsPlanBrowse: false, supportsBillFetch: true },
+];
+
+const TRANSACTION_STATUSES = [
+  'INITIATED',
+  'PAYMENT_PENDING',
+  'PAYMENT_SUCCESS',
+  'PROCESSING',
+  'SUCCESS',
+  'FAILED',
+  'REFUND_PENDING',
+  'REFUNDED',
+];
+
+function maskAccountReference(rawRef = '') {
+  const clean = String(rawRef || '').trim();
+  if (!clean) return '****';
+  if (clean.length <= 4) return '****';
+  return `${'*'.repeat(Math.min(clean.length - 4, 8))}${clean.slice(-4)}`;
+}
+
+function hashAccountReference(rawRef = '') {
+  return crypto
+    .createHash('sha256')
+    .update(String(rawRef || '').trim().toUpperCase())
+    .digest('hex');
+}
+
+/**
+ * Base adapter interface any third-party BBPS provider (Setu, BharatConnect, Cashfree, Razorpay BBPS, Mock) must implement.
+ */
+class BaseBillProviderAdapter {
+  constructor(name = 'BASE') {
+    this.name = name;
+  }
+
+  getMode() {
+    return 'MOCK';
+  }
+
+  isConfigured() {
+    return false;
+  }
+
+  async getCategories() {
+    return BILL_CATEGORIES;
+  }
+
+  async getOperators(_filters = {}) {
+    throw new Error('getOperators not implemented');
+  }
+
+  async detectOperator(_mobileNumber) {
+    throw new Error('detectOperator not implemented');
+  }
+
+  async getRechargePlans(_params = {}) {
+    throw new Error('getRechargePlans not implemented');
+  }
+
+  async validateAccount(_payload = {}) {
+    throw new Error('validateAccount not implemented');
+  }
+
+  async fetchBill(_payload = {}) {
+    throw new Error('fetchBill not implemented');
+  }
+
+  async executeBillPayment(_txPayload = {}) {
+    throw new Error('executeBillPayment not implemented');
+  }
+
+  async checkStatus(_providerTxRef) {
+    throw new Error('checkStatus not implemented');
+  }
+
+  async initiateRefund(_txPayload = {}, _reason = '') {
+    throw new Error('initiateRefund not implemented');
+  }
+
+  verifyWebhookSignature(_rawBody, _headers = {}) {
+    return false;
+  }
+}
+
+const runtimeConfig = {
+  providerMode: null,
+  providerName: process.env.BBPS_PROVIDER_NAME || 'MOCK_BBPS_SANDBOX',
+  enabledCategories: BILL_CATEGORIES.map((c) => c.id),
+  updatedAt: null,
+  updatedBy: null,
+};
+
+function resolveProviderMode() {
+  if (runtimeConfig.providerMode) {
+    return runtimeConfig.providerMode;
+  }
+  const configured = (process.env.BILL_PAYMENT_PROVIDER || '').trim().toLowerCase();
+  if (configured) return configured;
+  return process.env.NODE_ENV === 'production' ? 'live' : 'mock';
+}
+
+function getProviderAdapter() {
+  const mode = resolveProviderMode();
+  if (mode === 'live') {
+    const LiveBbpsProviderAdapter = require('./liveBbpsProvider.adapter');
+    return new LiveBbpsProviderAdapter();
+  }
+  if (mode === 'mock' || mode === 'sandbox' || mode === 'simulator') {
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_MOCK_BBPS_IN_PROD !== 'true') {
+      const err = new Error('Mock BBPS provider is disabled in production without live credentials.');
+      err.statusCode = 503;
+      throw err;
+    }
+    const MockBbpsProviderAdapter = require('./mockBbpsProvider.adapter');
+    return new MockBbpsProviderAdapter();
+  }
+  const err = new Error(`Unsupported BILL_PAYMENT_PROVIDER mode: ${mode}`);
+  err.statusCode = 503;
+  throw err;
+}
+
+function getAdminProviderConfig() {
+  const mode = resolveProviderMode();
+  const hasBaseUrl = Boolean((process.env.BBPS_PROVIDER_BASE_URL || '').trim());
+  const hasApiKey = Boolean((process.env.BBPS_PROVIDER_API_KEY || '').trim());
+  const hasApiSecret = Boolean((process.env.BBPS_PROVIDER_API_SECRET || '').trim());
+  const hasAgentId = Boolean((process.env.BBPS_PROVIDER_AGENT_ID || '').trim());
+  const hasWebhookSecret = Boolean((process.env.BBPS_WEBHOOK_SECRET || '').trim());
+
+  return {
+    providerMode: mode,
+    providerName: runtimeConfig.providerName,
+    enabledCategories: runtimeConfig.enabledCategories,
+    liveCredentialsReady: hasBaseUrl && hasApiKey && hasApiSecret && hasAgentId,
+    credentialChecks: {
+      BBPS_PROVIDER_BASE_URL: hasBaseUrl,
+      BBPS_PROVIDER_API_KEY: hasApiKey,
+      BBPS_PROVIDER_API_SECRET: hasApiSecret,
+      BBPS_PROVIDER_AGENT_ID: hasAgentId,
+      BBPS_WEBHOOK_SECRET: hasWebhookSecret,
+      RAZORPAY_KEY_ID: Boolean((process.env.RAZORPAY_KEY_ID || '').trim()),
+      RAZORPAY_KEY_SECRET: Boolean((process.env.RAZORPAY_KEY_SECRET || '').trim()),
+    },
+    updatedAt: runtimeConfig.updatedAt,
+    updatedBy: runtimeConfig.updatedBy,
+  };
+}
+
+function updateAdminProviderConfig({ providerMode, providerName, enabledCategories } = {}, adminId = null) {
+  if (providerMode) {
+    const normalized = String(providerMode).trim().toLowerCase();
+    if (!['mock', 'live'].includes(normalized)) {
+      const err = new Error('providerMode must be "mock" or "live"');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (normalized === 'mock' && process.env.NODE_ENV === 'production') {
+      const err = new Error('Mock BBPS mode cannot be enabled in production.');
+      err.statusCode = 400;
+      throw err;
+    }
+    runtimeConfig.providerMode = normalized;
+  }
+  if (providerName) {
+    runtimeConfig.providerName = String(providerName).trim().slice(0, 64);
+  }
+  if (Array.isArray(enabledCategories) && enabledCategories.length > 0) {
+    const validIds = new Set(BILL_CATEGORIES.map((c) => c.id));
+    runtimeConfig.enabledCategories = enabledCategories.filter((id) => validIds.has(id));
+  }
+  runtimeConfig.updatedAt = new Date().toISOString();
+  runtimeConfig.updatedBy = adminId ? String(adminId) : null;
+  return getAdminProviderConfig();
+}
+
+module.exports = {
+  BILL_CATEGORIES,
+  TRANSACTION_STATUSES,
+  BaseBillProviderAdapter,
+  maskAccountReference,
+  hashAccountReference,
+  getProviderAdapter,
+  getAdminProviderConfig,
+  updateAdminProviderConfig,
+};

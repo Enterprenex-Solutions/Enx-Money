@@ -62,6 +62,7 @@ import 'features/analytics/presentation/screens/audit_reporting_screen.dart';
 import 'ui/features/whatsapp/whatsapp_chatbot_view.dart';
 import 'features/subscription/presentation/screens/pricing_screen.dart';
 import 'features/subscription/presentation/screens/billing_dashboard_screen.dart';
+import 'features/bbps/presentation/screens/bbps_screen.dart';
 import 'core/widgets/entitlement_guard.dart';
 
 import 'package:google_fonts/google_fonts.dart';
@@ -254,6 +255,7 @@ class _ENXMoneyAppState extends State<ENXMoneyApp> with WidgetsBindingObserver {
             '/pricing': (_) => const PricingScreen(),
             '/billing': (_) => const BillingDashboardScreen(),
             '/subscription': (_) => const BillingDashboardScreen(),
+            '/bill-payments': (_) => const BbpsScreen(),
             '/whatsapp-chatbot': (_) => const EntitlementGuard(
               featureCode: 'WHATSAPP_CHATBOT',
               child: WhatsAppChatbotView(),

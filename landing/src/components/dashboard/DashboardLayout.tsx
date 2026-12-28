@@ -13,7 +13,8 @@ import {
   X,
   Search,
   Plus,
-  Globe
+  Globe,
+  Zap
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { OverviewTab } from './OverviewTab';
@@ -24,6 +25,7 @@ import { InvoicesTab } from './InvoicesTab';
 import { InventoryTab } from './InventoryTab';
 import { ReportsTab } from './ReportsTab';
 import { SettingsTab } from './SettingsTab';
+import { BillPaymentsTab } from './billPayments/BillPaymentsTab';
 import { api } from '../../services/api';
 
 interface DashboardLayoutProps {
@@ -52,6 +54,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ onBackToPublic
     { id: 'customers', label: 'Customers & Dues', icon: Users },
     { id: 'suppliers', label: 'Suppliers & Payables', icon: Building2 },
     { id: 'invoices', label: 'GST Invoices', icon: FileText },
+    { id: 'bill-payments', label: 'Bill Payments & Recharge', icon: Zap },
     { id: 'inventory', label: 'Stock & Inventory', icon: Boxes },
     { id: 'reports', label: 'Financial Reports', icon: BarChart3 },
     { id: 'settings', label: 'Settings', icon: Settings },
@@ -338,6 +341,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ onBackToPublic
           {activeTab === 'suppliers' && <SuppliersTab />}
 
           {activeTab === 'invoices' && <InvoicesTab />}
+
+          {activeTab === 'bill-payments' && <BillPaymentsTab />}
 
           {activeTab === 'inventory' && <InventoryTab />}
 

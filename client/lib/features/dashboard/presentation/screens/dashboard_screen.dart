@@ -450,26 +450,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
               // 5. Quick Actions Business Workflow
               _buildQuickActionsGrid(isDark),
 
-              if (const bool.fromEnvironment(
-                'BBPS_QA_ENABLED',
-                defaultValue: false,
-              ))
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.receipt_long_outlined),
-                      title: const Text('Recharge & Gas Bills'),
-                      subtitle: const Text('QA Simulator'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const BbpsScreen(),
-                        ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.bolt_rounded, color: AppColors.brandBlue),
+                    title: const Text('Bill Payments & Recharge', style: TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: const Text('Mobile, Electricity, Gas, FASTag & UPI'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const BbpsScreen(),
                       ),
                     ),
                   ),
                 ),
+              ),
 
               const SizedBox(height: 12),
 
