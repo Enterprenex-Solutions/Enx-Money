@@ -108,10 +108,14 @@ class AuthService {
   /**
    * Send OTP to user's email or mobile for registration/login
    */
-  static async sendOtp({ email, phone, purpose = 'AUTH' }) {
+  static async sendOtp({ email, phone, purpose = 'AUTH', _allowDeviceApproval = false }) {
     purpose = String(purpose).trim().toUpperCase();
 
-    if (!['AUTH', 'REGISTRATION'].includes(purpose)) {
+    const allowedPurposes = _allowDeviceApproval
+      ? ['AUTH', 'REGISTRATION', 'DEVICE_APPROVAL']
+      : ['AUTH', 'REGISTRATION'];
+
+    if (!allowedPurposes.includes(purpose)) {
       const error = new Error('Invalid authentication OTP purpose.');
       error.statusCode = 400;
       error.code = 'INVALID_OTP_PURPOSE';
@@ -1287,6 +1291,63 @@ class AuthService {
       verificationCode: req.verification_code,
       expiresAt: req.expires_at,
     };
+  }
+
+  /**
+   * Find pending approval request where the client can recieve the code.
+   */
+  static async _getApprovalOwner(approvalRequestId) {
+    const req = await DeviceModel.getApprovalRequest(approvalRequestId);
+    if (!req || req.status !== 'PENDING') {
+      const error = new Error('This login request is expired. Please try again.');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const user = await UserModel.findById(req.user_id);
+    if (!user || user.status === 'DELETED') {
+      const error = new Error('User not found.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    // For phone only accounts
+    const hasRealEmail = user.email && !user.email.endsWith('@enxmoney.local');
+    return {
+      user, contact: hasRealEmail ? { email: user.email } : {phone: user.phone}
+    };
+  }
+
+  /**
+   * Sending code through email for approval of a new device
+   */
+  static async sendDeviceApprovalOtp(approvalRequestId) {
+    const { contact } = await this._getApprovalOwner(approvalRequestId);
+    const result = await this.sendOtp({ ...contact, purpose: 'DEVICE_APPROVAL', _allowDeviceApproval: true });
+    return {
+      message: contact.email ? 'Verification code sent to the registered email' : 'A verification code is sent to the registered phone',
+      expiryMinutes: result.expiryMinutes,
+      cooldownSeconds: result.cooldownSeconds,
+    };
+  }
+
+  /**
+   * Verify the code and approve the request
+   */
+  static async verifyDeviceApprovalOtp({ approvalRequestId, otp }) {
+    const {contact} = await this._getApprovalOwner(approvalRequestId);
+    const identifier = contact.email || SmsService.formatToE164(contact.phone);
+
+    const verification = await OtpService.verifyOtp(identifier, otp, 'DEVICE_APPROVAL');
+    if (!verification.success) {
+      const error = new Error(verification.message);
+      error.statusCode = 400;
+      error.code = verification.error;
+      throw error;
+    };
+
+    await DeviceModel.resolveApprovalRequest(approvalRequestId, 'APPROVED');
+    return this.checkDeviceApprovalStatus(approvalRequestId);
   }
 
   /**

@@ -5,6 +5,8 @@
  * 2. POST /api/verify-payment (HMAC-SHA256 signature verification)
  */
 const razorpayService = require('../services/razorpay.service');
+const paymentIntent = require('../models/paymentIntent.model');
+const PaymentFulfillmentService = require('../services/paymentFulfillment.service');
 
 /**
  * STEP 1: BACKEND - Create Order
@@ -15,6 +17,10 @@ const razorpayService = require('../services/razorpay.service');
  */
 exports.createOrder = async (req, res) => {
   try {
+    const userId = req.user && req.user.id;
+    if(!userId) {
+      return res.status(401).json({ success: false, error: 'Authentication required.'});
+    }
     let { amount, currency = 'INR', receipt, notes = {} } = req.body;
 
     // Validate amount
@@ -36,7 +42,11 @@ exports.createOrder = async (req, res) => {
       });
     }
 
-    const receiptId = receipt || `rcpt_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const { purpose = 'GENERIC', referenceId = null } = req.body;
+    const intent = paymentIntent.createIntent({ userId, amountPaise: amount, currency, purpose, referenceId });
+    amount = intent.amount;
+
+    const receiptId = intent.id;
     const rzp = razorpayService.getRazorpayInstance();
     const keyId = razorpayService.getKeyId();
 
@@ -49,13 +59,14 @@ exports.createOrder = async (req, res) => {
     if (!rzp) {
       // If running without live keys, use simulated order
       const simOrder = await razorpayService.createOrder(amount, currency, receiptId, notes);
+      paymentIntent.attachProviderOrder(intent.id, simOrder.id);
       const upiIntentUrl = `upi://pay?pa=${encodeURIComponent(vpa)}&pn=${encodeURIComponent(payeeName)}&am=${amountRupees}&cu=INR&tn=${encodeURIComponent(note)}&tr=${simOrder.id}`;
       return res.status(200).json({
         success: true,
         order_id: simOrder.id,
         amount: simOrder.amount,
         currency: simOrder.currency,
-        key_id: keyId,
+        key_id: razorpayService.IS_SIMULATOR ? null : keyId,
         upi_intent_url: razorpayService.IS_SIMULATOR ? null : upiIntentUrl,
         upi_qr_data: razorpayService.IS_SIMULATOR ? null : upiIntentUrl,
         upi_vpa: razorpayService.IS_SIMULATOR ? null : vpa,
@@ -76,6 +87,7 @@ exports.createOrder = async (req, res) => {
           ...notes,
         },
       });
+      paymentIntent.attachProviderOrder(intent.id, order.id);
 
       const upiIntentUrl = `upi://pay?pa=${encodeURIComponent(vpa)}&pn=${encodeURIComponent(payeeName)}&am=${amountRupees}&cu=INR&tn=${encodeURIComponent(note)}&tr=${order.id}`;
 
@@ -97,10 +109,10 @@ exports.createOrder = async (req, res) => {
       
       // Handle auth failure
       if (statusCode === 401 || (rzpErr.error && rzpErr.error.code === 'AUTHENTICATION_FAILED')) {
-        return res.status(401).json({
+        return res.status(502).json({
           success: false,
+          message: 'Payment gateway is not configured correctly.',
           error: 'Razorpay authentication failed. Verify RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.',
-          details: rzpErr.error ? rzpErr.error.description : rzpErr.message,
         });
       }
 
@@ -111,6 +123,9 @@ exports.createOrder = async (req, res) => {
       });
     }
   } catch (err) {
+    if (err.statusCode && err.statusCode < 500) {
+      return res.status(err.statusCode).json({ success: false, message: err.message, error: err.message });
+    }
     console.error('[Razorpay createOrder] unexpected error:', err);
     return res.status(500).json({
       success: false,
@@ -129,6 +144,10 @@ exports.createOrder = async (req, res) => {
  */
 exports.verifyPayment = async (req, res) => {
   try {
+    const userId = req.user && req.user.id;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: "Authentication required." });
+    }
     const order_id = req.body.order_id || req.body.orderId || req.body.razorpay_order_id;
     const payment_id = req.body.payment_id || req.body.paymentId || req.body.razorpay_payment_id;
     const razorpay_signature = req.body.razorpay_signature || req.body.signature;
@@ -147,6 +166,14 @@ exports.verifyPayment = async (req, res) => {
       });
     }
 
+    const intent = paymentIntent.findByProviderOrderId(order_id);
+    if (!intent) {
+      return res.status(401).json({ success: false, error: 'Order not known.' });
+    }
+    if (intent.userId !== userId) {
+      return res.status(403).json({ success: false, error: 'Order does not belong to user.' });
+    }
+
     if (!razorpayService.verifyPaymentSignature(
       order_id, payment_id, razorpay_signature
     )) {
@@ -157,13 +184,17 @@ exports.verifyPayment = async (req, res) => {
     }
 
     if (razorpayService.IS_SIMULATOR) {
+      const simResult = PaymentFulfillmentService.complete(intent, payment_id);
       return res.json({
         success: true,
         message: 'Simulator signature verified successfully',
+        intent_id: intent.id,
         order_id,
         payment_id,
+        amount: intent.amount,
         status: 'SIMULATED',
-        _simulated: true
+        _simulated: true,
+        already_processed: Boolean(simResult.alreadyPaid),
       });
     }
 
@@ -181,13 +212,18 @@ exports.verifyPayment = async (req, res) => {
       });
     }
 
+    const result = PaymentFulfillmentService.complete(intent, payment_id);
+
     return res.json({
       success: true,
       message: 'Payment verified successfully',
+      intent_id: intent.id,
       order_id,
       payment_id,
+      amount: intent.amount,
       status: 'PAID',
-      _simulated: false
+      _simulated: false,
+      already_processed: Boolean(result.alreadyPaid),
     });
   } catch (err) {
     console.error('[Razorpay verifyPayment] error:', err);

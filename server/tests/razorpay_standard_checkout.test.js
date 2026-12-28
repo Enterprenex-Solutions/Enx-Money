@@ -4,15 +4,35 @@ process.env.RAZORPAY_KEY_SECRET = 'local_qa_dummy_secret';
 
 const request = require('supertest');
 const crypto = require('crypto');
+const TokenService = require('../src/services/token.service');
 const app = require('../src/app');
 
 describe('Razorpay Standard Web Checkout Integration', () => {
   const testKeySecret = process.env.RAZORPAY_KEY_SECRET;
+  const authHeader = 'Bearer qa-checkout-token';
+
+  beforeEach(() => {
+    jest.spyOn(TokenService, 'verifyAccessToken').mockResolvedValue({
+      sub: 1,
+      role: 'user',
+    });
+  });
+
+  afterEach(() => jest.restoreAllMocks());
 
   describe('STEP 1: POST /api/create-order', () => {
+    test('Rejects unauthenticated request with 401', async () => {
+      const res = await request(app)
+        .post('/api/create-order')
+        .send({ amount: 50000 });
+      expect(res.status).toBe(401);
+      expect(res.body.success).toBe(false);
+    });
+
     test('Rejects request if amount is missing or invalid', async () => {
       const res = await request(app)
         .post('/api/create-order')
+        .set('Authorization', authHeader)
         .send({});
       expect(res.status).toBe(400);
       expect(res.body.success).toBe(false);
@@ -22,6 +42,7 @@ describe('Razorpay Standard Web Checkout Integration', () => {
     test('Rejects request if amount is less than 100 paise (min ₹1)', async () => {
       const res = await request(app)
         .post('/api/create-order')
+        .set('Authorization', authHeader)
         .send({ amount: 50 });
       expect(res.status).toBe(400);
       expect(res.body.success).toBe(false);
@@ -31,6 +52,7 @@ describe('Razorpay Standard Web Checkout Integration', () => {
     test('Successfully creates order for amount >= 100 paise', async () => {
       const res = await request(app)
         .post('/api/create-order')
+        .set('Authorization', authHeader)
         .send({
           amount: 50000, // ₹500
           currency: 'INR',
@@ -46,20 +68,49 @@ describe('Razorpay Standard Web Checkout Integration', () => {
   });
 
   describe('STEP 3: POST /api/verify-payment', () => {
+    test('Rejects unauthenticated verification with 401', async () => {
+      const res = await request(app)
+        .post('/api/verify-payment')
+        .send({ order_id: 'order_123' });
+      expect(res.status).toBe(401);
+      expect(res.body.success).toBe(false);
+    });
+
     test('Rejects payment verification if required fields are missing', async () => {
       const res = await request(app)
         .post('/api/verify-payment')
+        .set('Authorization', authHeader)
         .send({ order_id: 'order_123' });
       expect(res.status).toBe(400);
       expect(res.body.success).toBe(false);
       expect(res.body.error).toMatch(/Missing required payment verification fields/i);
     });
 
-    test('Rejects verification on signature mismatch', async () => {
+    test('Rejects verification on unknown order', async () => {
       const res = await request(app)
         .post('/api/verify-payment')
+        .set('Authorization', authHeader)
         .send({
-          order_id: 'order_test_999',
+          order_id: 'order_unknown_999',
+          payment_id: 'pay_test_888',
+          razorpay_signature: 'invalid_signature_hex_1234567890abcdef',
+        });
+      expect(res.status).toBe(401);
+      expect(res.body.success).toBe(false);
+    });
+
+    test('Rejects verification on signature mismatch', async () => {
+      const orderRes = await request(app)
+        .post('/api/create-order')
+        .set('Authorization', authHeader)
+        .send({ amount: 50000, currency: 'INR' });
+      const orderId = orderRes.body.order_id;
+
+      const res = await request(app)
+        .post('/api/verify-payment')
+        .set('Authorization', authHeader)
+        .send({
+          order_id: orderId,
           payment_id: 'pay_test_888',
           razorpay_signature: 'invalid_signature_hex_1234567890abcdef',
         });
@@ -69,7 +120,11 @@ describe('Razorpay Standard Web Checkout Integration', () => {
     });
 
     test('Successfully verifies payment when HMAC-SHA256 signature matches', async () => {
-      const orderId = 'order_valid_12345';
+      const orderRes = await request(app)
+        .post('/api/create-order')
+        .set('Authorization', authHeader)
+        .send({ amount: 50000, currency: 'INR' });
+      const orderId = orderRes.body.order_id;
       const paymentId = 'pay_valid_67890';
       const validSignature = crypto
         .createHmac('sha256', testKeySecret)
@@ -78,6 +133,7 @@ describe('Razorpay Standard Web Checkout Integration', () => {
 
       const res = await request(app)
         .post('/api/verify-payment')
+        .set('Authorization', authHeader)
         .send({
           order_id: orderId,
           payment_id: paymentId,

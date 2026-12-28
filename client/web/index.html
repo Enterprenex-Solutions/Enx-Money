@@ -51,6 +51,46 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script>
+    function enxOpenRazorpay(optionsJson, onSuccess, onError) {
+      var finished = false;
+      function fail(code, message) {
+        if (finished) return;
+        finished = true;
+        onError(String(code), String(message));
+      }
+      if (typeof Razorpay === 'undefined') {
+        fail('sdk_not_loaded', 'Payment page could not load. Check your connection or ad blocker.');
+        return;
+      }
+      try {
+        var options = JSON.parse(optionsJson);
+        options.handler = function (r) {
+          if (finished) return;
+          finished = true;
+          onSuccess(
+            r.razorpay_payment_id || '',
+            r.razorpay_order_id || '',
+            r.razorpay_signature || ''
+          );
+        };
+        options.modal = options.modal || {};
+        options.modal.ondismiss = function () {
+          fail('payment_cancelled', 'Payment cancelled.');
+        };
+        var rzp = new Razorpay(options);
+        rzp.on('payment.failed', function (r) {
+          var e = (r && r.error) || {};
+          fail(e.code || 'payment_failed', e.description || 'Payment failed.');
+          rzp.close();
+        });
+        rzp.open();
+      } catch (e) {
+        fail('init_error', e);
+      }
+    }
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

@@ -599,13 +599,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
         const SizedBox(width: 8),
 
-        // Right side: Refresh icon
+        // Right side: Refresh & Wallet icons
         IconButton(
           visualDensity: VisualDensity.compact,
           icon: Icon(Icons.refresh_rounded, color: secondaryText, size: 22),
           onPressed: _refetchDashboardMetrics,
           tooltip: 'Refresh',
         ),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          icon: Icon(Icons.account_balance_wallet_rounded, color: secondaryText, size: 22),
+          onPressed: () => Navigator.pushNamed(context, '/digital-wallet'),
+          tooltip: 'Wallet',
+        )
       ],
     );
   }

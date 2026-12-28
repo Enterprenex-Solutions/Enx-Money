@@ -6,15 +6,15 @@
 const crypto = require('crypto');
 
 function getKeyId() {
-  return process.env.RAZORPAY_KEY_ID || '';
+  return (process.env.RAZORPAY_KEY_ID || '').trim();
 }
 
 function getKeySecret() {
-  return process.env.RAZORPAY_KEY_SECRET || '';
+  return (process.env.RAZORPAY_KEY_SECRET || '').trim();
 }
 
 function getWebhookSecret() {
-  return process.env.RAZORPAY_WEBHOOK_SECRET || '';
+  return (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
 }
 
 function isSimulator() {

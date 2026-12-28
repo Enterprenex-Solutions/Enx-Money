@@ -4,6 +4,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../../../../core/widgets/buttons/primary_button.dart';
 import '../../../../core/widgets/buttons/secondary_button.dart';
+import '../../../../core/network/api_client.dart';
 import '../../data/auth_repository.dart';
 import '../../../shell/presentation/screens/main_shell_screen.dart';
 
@@ -31,6 +32,10 @@ class _DeviceApprovalScreenState extends State<DeviceApprovalScreen> with Single
   bool _isChecking = false;
   String? _errorMessage;
   bool _isApproved = false;
+  final TextEditingController _codeController = TextEditingController();
+  bool _codeSent = false;
+  bool _isCodeBusy = false;
+  String? _codeMessage;
 
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
@@ -100,10 +105,52 @@ class _DeviceApprovalScreenState extends State<DeviceApprovalScreen> with Single
     }
   }
 
+  Future<void> _sendCode() async {
+    setState(() => _isCodeBusy = true);
+    try {
+      final message = await _authRepo.sendDeviceApprovalCode(
+        widget.approvalRequestId,
+        widget.identifier,
+      );
+      if (!mounted) return;
+      setState(() {
+        _codeSent = true;
+        _codeMessage = message;
+      });
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _codeMessage = e.message);
+    } finally {
+      if (mounted) setState(() => _isCodeBusy = false);
+    }
+  }
+
+  Future<void> _verifyCode() async {
+    final code = _codeController.text.trim();
+    if (code.length != 6) {
+      setState(() => _codeMessage = 'Enter the 6-digit code.');
+      return;
+    }
+    setState(() => _isCodeBusy = true);
+    try {
+      await _authRepo.verifyDeviceApprovalCode(
+        widget.approvalRequestId,
+        widget.identifier,
+        code,
+      );
+      // The device is approved now, so the status check signs the user in
+      await _checkStatus();
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _codeMessage = e.message);
+    } finally {
+      if (mounted) setState(() => _isCodeBusy = false);
+    }
+  }
+
   @override
   void dispose() {
     _pollingTimer?.cancel();
     _pulseController.dispose();
+    _codeController.dispose();
     super.dispose();
   }
 
@@ -199,7 +246,7 @@ class _DeviceApprovalScreenState extends State<DeviceApprovalScreen> with Single
               Text(
                 _isApproved
                     ? 'Connecting your account securely...'
-                    : 'This account is active on another device. Please approve this new device login request on your primary device.',
+                    : 'We don\'t recognise this device. Approve this login from a device you already use, or get a code below.',
                 style: AppTypography.bodyMedium.copyWith(
                   color: AppColors.brandTextSecondary,
                   height: 1.5,
@@ -276,32 +323,66 @@ class _DeviceApprovalScreenState extends State<DeviceApprovalScreen> with Single
 
               const SizedBox(height: 24),
 
-              // Security notice
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.brandBorder),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.mark_email_read_outlined, color: AppColors.brandBlue, size: 22),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'A security notification and login alert email was sent to ${widget.identifier}. You can also approve access from your registered email alert.',
+              // Fallback for users who no longer have their old device
+              if (_errorMessage == null && !_isApproved)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.brandBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Don\'t have your other device?',
+                        style: AppTypography.bodyMedium.copyWith(
+                          color: AppColors.brandNavy,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _codeMessage ?? 'We can send a one-time code to your registered email.',
                         style: AppTypography.bodySmall.copyWith(
                           color: AppColors.brandNavy,
                           fontSize: 12,
                           height: 1.4,
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 12),
+                      if (_codeSent) ...[
+                        TextField(
+                          controller: _codeController,
+                          keyboardType: TextInputType.number,
+                          maxLength: 6,
+                          style: const TextStyle(color: AppColors.brandNavy),
+                          decoration: const InputDecoration(
+                            labelText: '6-digit code',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        PrimaryButton(
+                          text: 'VERIFY AND SIGN IN',
+                          isLoading: _isCodeBusy,
+                          onPressed: _isCodeBusy ? null : _verifyCode,
+                        ),
+                        TextButton(
+                          onPressed: _isCodeBusy ? null : _sendCode,
+                          child: const Text('Send a new code'),
+                        ),
+                      ] else
+                        PrimaryButton(
+                          text: 'EMAIL ME A CODE',
+                          isLoading: _isCodeBusy,
+                          onPressed: _isCodeBusy ? null : _sendCode,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
 
               if (_errorMessage != null) ...[
                 const SizedBox(height: 20),

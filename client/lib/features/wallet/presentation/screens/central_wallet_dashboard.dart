@@ -30,25 +30,22 @@ class _CentralWalletDashboardState extends State<CentralWalletDashboard> {
 
   Future<void> _loadWallet() async {
     setState(() => _isLoading = true);
-    await _walletRepo.getWallet();
+    try {
+      await _walletRepo.getWallet();
+    } catch (_) {
+      NotificationService.showError('Could not load your balance. Please try again.');
+    }
     if (mounted) setState(() => _isLoading = false);
   }
 
   MultiAssetWalletModel get wallet =>
-      _walletRepo.wallet ??
-      const MultiAssetWalletModel(
-        userId: '1',
-        fiatInr: 148500.50,
-        fiatUsd: 2450.00,
-        cbdcBalance: 15400.00,
-        cbdcWalletId: 'CBDC-IND-891024',
-        goldGrams: 14.85,
-        goldRatePerGram: 7250.00,
-        goldTotalValue: 107662.50,
-        stablecoinsUsdc: 1250.00,
-        totalConsolidatedInr: 476188.00,
-        vaults: [],
-      );
+      _walletRepo.wallet ?? const MultiAssetWalletModel.empty();
+
+  // Shows a dash, not ₹0.00, when the balance could not be loaded.
+  String _money(String value) {
+    if (!_isBalanceVisible) return '••••••';
+    return _walletRepo.wallet == null ? '—' : value;
+  }
 
   // --- ACTION 1: PAY ---
   void _openPayModal() {
@@ -123,21 +120,49 @@ class _CentralWalletDashboardState extends State<CentralWalletDashboard> {
                       key: const Key('initiate_pay_button'),
                       text: 'Authenticate & Pay',
                       icon: Icons.lock_outline_rounded,
-                      onPressed: () {
+                      onPressed: () async {
                         final amt = double.tryParse(amountController.text) ?? 0;
                         if (amt <= 0) {
                           NotificationService.showError('Invalid payment amount');
                           return;
                         }
                         Navigator.pop(ctx);
-                        // Launch Universal Auth Modal
-                        TransactionAuthModal.show(
-                          context,
+
+                        // Commenting this if needed fix later 
+                        // // Launch Universal Auth Modal
+                        // TransactionAuthModal.show(
+                        //   context,
+                        //   amount: amt,
+                        //   recipient: recipientController.text,
+                        //   assetType: assetType,
+                        //   onAuthenticated: (method, pin) async {
+                        //     final res = await _walletRepo.executeSettlement(
+                        //       recipient: recipientController.text,
+                        //       recipientVpa: 'aarav@upi',
+                        //       amount: amt,
+                        //       assetType: assetType,
+                        //       authMethod: method,
+                        //       authPin: pin,
+                        //     );
+                        //     if (!mounted) return;
+                        //     Navigator.push(
+                        //       context,
+                        //       MaterialPageRoute(
+                        //         builder: (_) => SettlementPipelineScreen(settlementData: res),
+                        //       ),
+                        //     );
+                        //   },
+                        // );
+
+                        // Null check operator problem fixing
+                        Map<String, dynamic>? result;
+                        await TransactionAuthModal.show(
+                          this.context,
                           amount: amt,
                           recipient: recipientController.text,
                           assetType: assetType,
                           onAuthenticated: (method, pin) async {
-                            final res = await _walletRepo.executeSettlement(
+                            result = await _walletRepo.executeSettlement(
                               recipient: recipientController.text,
                               recipientVpa: 'aarav@upi',
                               amount: amt,
@@ -145,14 +170,17 @@ class _CentralWalletDashboardState extends State<CentralWalletDashboard> {
                               authMethod: method,
                               authPin: pin,
                             );
-                            if (!mounted) return;
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => SettlementPipelineScreen(settlementData: res),
-                              ),
-                            );
                           },
+                        );
+
+                        final data = result;
+                        if (!mounted || data == null) return;
+                        setState(() {}); // show the new balance
+                        Navigator.push(
+                          this.context,
+                          MaterialPageRoute(
+                            builder: (_) => SettlementPipelineScreen(settlementData: data),
+                          ),
                         );
                       },
                     ),
@@ -444,7 +472,7 @@ class _CentralWalletDashboardState extends State<CentralWalletDashboard> {
           ),
           const SizedBox(height: 12),
           Text(
-            _isBalanceVisible ? '₹${wallet.totalConsolidatedInr.toStringAsFixed(2)}' : '••••••••',
+            _money('₹${wallet.totalConsolidatedInr.toStringAsFixed(2)}'),
             style: TextStyle(color: textCol, fontSize: 32, fontWeight: FontWeight.w900),
           ),
           const SizedBox(height: 18),
@@ -553,7 +581,7 @@ class _CentralWalletDashboardState extends State<CentralWalletDashboard> {
         _buildAssetRow(
           title: 'Fiat Primary Account (INR)',
           subtitle: 'HDFC Bank & Cash Vault',
-          value: _isBalanceVisible ? '₹${wallet.fiatInr.toStringAsFixed(2)}' : '••••••',
+          value: _money('₹${wallet.fiatInr.toStringAsFixed(2)}'),
           icon: Icons.currency_rupee_rounded,
           iconBg: const Color(0xFF10B981),
           isDark: isDark,
@@ -566,7 +594,7 @@ class _CentralWalletDashboardState extends State<CentralWalletDashboard> {
         _buildAssetRow(
           title: 'Digital Rupee (RBI CBDC)',
           subtitle: 'Tokens: ₹2000, ₹500, ₹200',
-          value: _isBalanceVisible ? 'e₹${wallet.cbdcBalance.toStringAsFixed(2)}' : '••••••',
+          value: _money('e₹${wallet.cbdcBalance.toStringAsFixed(2)}'),
           icon: Icons.account_balance_wallet_rounded,
           iconBg: const Color(0xFF3B82F6),
           isDark: isDark,
@@ -579,7 +607,7 @@ class _CentralWalletDashboardState extends State<CentralWalletDashboard> {
         _buildAssetRow(
           title: '24K Pure Digital Gold',
           subtitle: '${wallet.goldGrams}g @ ₹${wallet.goldRatePerGram.toStringAsFixed(0)}/g',
-          value: _isBalanceVisible ? '₹${wallet.goldTotalValue.toStringAsFixed(2)}' : '••••••',
+          value: _money('₹${wallet.goldTotalValue.toStringAsFixed(2)}'),
           icon: Icons.stars_rounded,
           iconBg: const Color(0xFFF59E0B),
           isDark: isDark,
@@ -592,7 +620,7 @@ class _CentralWalletDashboardState extends State<CentralWalletDashboard> {
         _buildAssetRow(
           title: 'Regulated Stablecoins (USDC)',
           subtitle: 'Backed 1:1 with USD Reserves',
-          value: _isBalanceVisible ? '\$${wallet.stablecoinsUsdc.toStringAsFixed(2)}' : '••••••',
+          value: _money('\$${wallet.stablecoinsUsdc.toStringAsFixed(2)}'),
           icon: Icons.monetization_on_rounded,
           iconBg: const Color(0xFF8B5CF6),
           isDark: isDark,

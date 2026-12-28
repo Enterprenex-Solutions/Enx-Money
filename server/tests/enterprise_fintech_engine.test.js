@@ -14,6 +14,11 @@ const request = require('supertest');
 const app = require('../src/app');
 
 describe('Enterprise Fintech & Banking Architecture Test Suite (Modules 1 - 6)', () => {
+  beforeAll(() => {
+    // Wallets start at zero, so give the test user money to spend
+    require('../src/models/multiAssetWallet.model').addMoney(1, { method: 'TEST', amount: 50000 });
+  });
+
   let aadhaarChallengeId;
 
   // --- MODULE 1: ONBOARDING & DIGITAL IDENTITY ---
@@ -113,7 +118,7 @@ describe('Enterprise Fintech & Banking Architecture Test Suite (Modules 1 - 6)',
       expect(res.body.data.totalConsolidatedInr).toBeGreaterThan(0);
     });
 
-    it('POST /api/finance/wallet/add-money should credit funds via deposit methods', async () => {
+    it('POST /api/finance/wallet/add-money should block direct unverified crediting with 403', async () => {
       const res = await request(app)
         .post('/api/finance/wallet/add-money')
         .set('Authorization', 'Bearer qa-enterprise-token')
@@ -123,10 +128,9 @@ describe('Enterprise Fintech & Banking Architecture Test Suite (Modules 1 - 6)',
           assetType: 'INR',
           sourceDetails: { sourceName: 'HDFC Bank •••• 4821' },
         });
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-      expect(res.body.data.status).toBe('SETTLED');
-      expect(res.body.data.receipt).toHaveProperty('utr');
+      expect(res.status).toBe(403);
+      expect(res.body.success).toBe(false);
+      expect(res.body.message).toMatch(/checkout/i);
     });
 
     it('POST /api/finance/wallet/convert should swap Fiat INR to CBDC Digital Rupee', async () => {

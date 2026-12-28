@@ -25,6 +25,7 @@ const inMemoryStore = {
   products: new Map(),
   invoices: new Map(),
   transactions: new Map(),
+  paymentIntents: new Map(), // for UPI intents
   khataEntries: new Map(),
   stockLedger: new Map(),
   purchaseOrders: new Map(),

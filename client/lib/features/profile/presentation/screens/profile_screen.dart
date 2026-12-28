@@ -397,6 +397,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                 const SizedBox(height: 24),
 
+                // 2.6 Digital Wallet
+                _buildSectionHeader('Digital Wallet'),
+                const SizedBox(height: 10),
+                FintechCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 40),
+                  child: Column(
+                    children: [
+                      _buildSummaryTile(
+                        icon: Icons.account_balance_wallet_rounded,
+                        title: 'Digital Wallet',
+                        subtitle: 'Balance, Add Money, UPI & Settlements',
+                        badge: 'OPEN',
+                        onTap: () => { 
+                          Navigator.pushNamed(context, '/digital-wallet')
+                          },
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 24),
+
                 // 3. Personal Information Section
                 _buildSectionHeader(context.tr('personal_info')),
                 const SizedBox(height: 10),

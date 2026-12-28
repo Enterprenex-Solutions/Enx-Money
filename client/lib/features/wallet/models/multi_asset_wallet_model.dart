@@ -25,6 +25,19 @@ class MultiAssetWalletModel {
     required this.vaults,
   });
 
+  const MultiAssetWalletModel.empty()
+    : userId = '',
+      fiatInr = 0,
+      fiatUsd = 0,
+      cbdcBalance = 0,
+      cbdcWalletId = '',
+      goldGrams = 0,
+      goldRatePerGram = 0,
+      goldTotalValue = 0,
+      stablecoinsUsdc = 0,
+      totalConsolidatedInr = 0,
+      vaults = const [];
+
   factory MultiAssetWalletModel.fromJson(Map<String, dynamic> json) {
     final fiat = json['fiat'] as Map<String, dynamic>? ?? {};
     final inr = fiat['inr'] as Map<String, dynamic>? ?? {};
@@ -35,17 +48,18 @@ class MultiAssetWalletModel {
     final stable = da['stablecoins'] as Map<String, dynamic>? ?? {};
     final rawVaults = json['vaults'] as List<dynamic>? ?? [];
 
+    // changing everything to 0
     return MultiAssetWalletModel(
-      userId: json['userId']?.toString() ?? '1',
-      fiatInr: (inr['balance'] as num?)?.toDouble() ?? 148500.50,
-      fiatUsd: (usd['balance'] as num?)?.toDouble() ?? 2450.00,
-      cbdcBalance: (cbdc['balance'] as num?)?.toDouble() ?? 15400.00,
-      cbdcWalletId: cbdc['walletId'] as String? ?? 'CBDC-IND-891024',
-      goldGrams: (gold['grams'] as num?)?.toDouble() ?? 14.85,
-      goldRatePerGram: (gold['liveRatePerGram'] as num?)?.toDouble() ?? 7250.00,
-      goldTotalValue: (gold['totalValue'] as num?)?.toDouble() ?? 107662.50,
-      stablecoinsUsdc: (stable['balance'] as num?)?.toDouble() ?? 1250.00,
-      totalConsolidatedInr: (json['totalConsolidatedInr'] as num?)?.toDouble() ?? 476188.00,
+      userId: json['userId']?.toString() ?? '', // 1
+      fiatInr: (inr['balance'] as num?)?.toDouble() ?? 0, // 148500.50
+      fiatUsd: (usd['balance'] as num?)?.toDouble() ?? 0, // 2450.00
+      cbdcBalance: (cbdc['balance'] as num?)?.toDouble() ?? 0, // 15400.00
+      cbdcWalletId: cbdc['walletId'] as String? ?? '', // CBDC-IND-891024
+      goldGrams: (gold['grams'] as num?)?.toDouble() ?? 0, // 14.85
+      goldRatePerGram: (gold['liveRatePerGram'] as num?)?.toDouble() ?? 0, // 7250.00
+      goldTotalValue: (gold['totalValue'] as num?)?.toDouble() ?? 0, // 107662.50
+      stablecoinsUsdc: (stable['balance'] as num?)?.toDouble() ?? 0, // 1250.00
+      totalConsolidatedInr: (json['totalConsolidatedInr'] as num?)?.toDouble() ?? 0, // 476188.00
       vaults: rawVaults.map((v) => SavingVaultModel.fromJson(v as Map<String, dynamic>)).toList(),
     );
   }

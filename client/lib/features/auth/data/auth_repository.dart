@@ -8,6 +8,7 @@ import '../../../core/services/app_lock_service.dart';
 import '../models/user_model.dart';
 import '../../profile/data/profile_repository.dart';
 import '../../profile/data/kyc_repository.dart';
+import '../../wallet/data/wallet_repository.dart';
 import 'biometric_service.dart';
 
 /// Thrown when login attempt requires approval from a primary device
@@ -521,6 +522,7 @@ class AuthRepository {
       AppLockService.instance.onLogout();
       ProfileRepository().clear();
       KycRepository().clear();
+      WalletRepository().clear();
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_loggedInKey, false);
       await prefs.remove(_userKey);
@@ -573,6 +575,7 @@ class AuthRepository {
       AppLockService.instance.onLogout();
       ProfileRepository().clear();
       KycRepository().clear();
+      WalletRepository().clear();
       final prefs = await SharedPreferences.getInstance();
       final theme = prefs.getString('enx_app_theme_mode');
       final lang = prefs.getString('enx_app_language');
@@ -656,6 +659,26 @@ class AuthRepository {
       await prefs.setBool(_loggedInKey, true);
     }
     return data;
+  }
+
+  // Send code to registered email for login approval
+  Future<String> sendDeviceApprovalCode(String requestId, String identifier) async {
+    final response = await _apiClient.post(ApiConfig.sendOtp, body: {
+      'identifier': identifier,
+      'purpose': 'DEVICE_APPROVAL',
+      'approvalRequestId': requestId,
+    });
+    return response['message'] as String? ?? 'A code is on its way.';
+  }
+
+  // Approve login with code 
+  Future<void> verifyDeviceApprovalCode(String requestId, String identifier, String otp) async {
+    await _apiClient.post(ApiConfig.verifyOtp, body: {
+      'identifier': identifier,
+      'purpose': 'DEVICE_APPROVAL',
+      'approvalRequestId': requestId,
+      'otp': otp,
+    });
   }
 
   /// Get pending device approvals for the current user
