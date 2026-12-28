@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/core/theme/app_theme.dart';
-import '../lib/core/widgets/inputs/fintech_text_field.dart';
+import 'package:enx_money/core/theme/app_theme.dart';
+import 'package:enx_money/core/widgets/inputs/fintech_text_field.dart';
 
 void main() {
   testWidgets('Input text remains readable in both themes',

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/core/theme/app_theme.dart';
-import '../lib/core/widgets/finance/app_card.dart';
+import 'package:enx_money/core/theme/app_theme.dart';
+import 'package:enx_money/core/widgets/finance/app_card.dart';
 
 void main() {
   testWidgets('AppCard respects light and dark themes', (tester) async {

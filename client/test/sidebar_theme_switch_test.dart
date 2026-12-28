@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../lib/core/theme/app_theme.dart';
-import '../lib/core/theme/theme_controller.dart';
-import '../lib/core/widgets/app_sidebar.dart';
+import 'package:enx_money/core/theme/app_theme.dart';
+import 'package:enx_money/core/theme/theme_controller.dart';
+import 'package:enx_money/core/widgets/app_sidebar.dart';
 
 void main() {
   testWidgets('Sidebar supports repeated light and dark theme switching',

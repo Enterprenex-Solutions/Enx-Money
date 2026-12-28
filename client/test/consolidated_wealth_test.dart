@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/core/theme/app_theme.dart';
-import '../lib/core/utils/currency_formatter.dart';
-import '../lib/features/finance_mode/presentation/screens/consolidated_dashboard_screen.dart';
+import 'package:enx_money/core/theme/app_theme.dart';
+import 'package:enx_money/core/utils/currency_formatter.dart';
+import 'package:enx_money/features/finance_mode/presentation/screens/consolidated_dashboard_screen.dart';
 
 void main() {
   testWidgets('Displays verified account balances', (tester) async {

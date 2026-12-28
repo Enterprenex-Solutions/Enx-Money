@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/core/theme/app_theme.dart';
-import '../lib/core/widgets/cards/fintech_card.dart';
-import '../lib/core/widgets/app_bars/fintech_app_bar.dart';
+import 'package:enx_money/core/theme/app_theme.dart';
+import 'package:enx_money/core/widgets/cards/fintech_card.dart';
+import 'package:enx_money/core/widgets/app_bars/fintech_app_bar.dart';
 
 void main() {
   testWidgets('Shared cards and app bars respect both themes',
