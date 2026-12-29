@@ -50,6 +50,8 @@ class BillPaymentAdminController {
       let totalVolumePaise = 0;
       let successVolumePaise = 0;
       let providerCommissionPaise = 0;
+      let providerChargesPaise = 0;
+      let refundAdjustmentPaise = 0;
 
       const breakdown = {
         MOBILE_RECHARGE: { count: 0, volumePaise: 0 },
@@ -63,9 +65,11 @@ class BillPaymentAdminController {
         statusCounts[tx.status] = (statusCounts[tx.status] || 0) + 1;
         const amt = Number(tx.amountPaise || 0);
         totalVolumePaise += amt;
+        refundAdjustmentPaise += Number(tx.refundAdjustmentPaise || 0);
         if (tx.status === 'SUCCESS') {
           successVolumePaise += amt;
           providerCommissionPaise += Number(tx.providerCommissionPaise || 0);
+          providerChargesPaise += Number(tx.providerChargesPaise || 0);
         }
 
         const bucket =
@@ -110,7 +114,10 @@ class BillPaymentAdminController {
           refundCount,
           convenienceFeePaise: 0,
           providerCommissionPaise,
-          netEarningsPaise: providerCommissionPaise,
+          providerChargesPaise,
+          netEarningsPaise: Math.max(0, providerCommissionPaise - providerChargesPaise),
+          refundAdjustmentPaise,
+          commissionSource: providerConfig.providerMode === 'live' ? 'PROVIDER_SETTLEMENT_REPORT' : 'SANDBOX_SIMULATED',
           categoryBreakdown: breakdown,
           statusCounts,
           providerConfig,

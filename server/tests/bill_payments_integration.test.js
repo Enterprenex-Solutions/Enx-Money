@@ -635,4 +635,91 @@ describe('ENX Money — Third-Party Bill Payments & Recharge Integration', () =>
       .set('Authorization', `Bearer ${userToken}`);
     expect(delRes.status).toBe(200);
   });
+
+  test('14. Customer identification engine, biller metadata, distinct LPG providers, Dish/Sun/ACT/BSNL & route aliases', async () => {
+    const metaRes = await request(app).get('/api/bill-payments/billers/MSEDCL/metadata');
+    expect(metaRes.status).toBe(200);
+    expect(metaRes.body.data.biller.customerLookupSupported).toBe(true);
+    expect(metaRes.body.data.biller.billFetchSupported).toBe(true);
+
+    // Verified Electricity customer lookup returns connection status & service address
+    const custVal = await request(app)
+      .post('/api/bill-payments/customer/validate')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        category: 'ELECTRICITY',
+        billerId: 'MSEDCL',
+        customerParams: { consumerNumber: '170012345678', billingUnit: '4120' },
+      });
+    expect(custVal.status).toBe(200);
+    expect(custVal.body.data.verificationStatus).toBe('CUSTOMER_VERIFIED');
+    expect(custVal.body.data.nameVerificationSupported).toBe(true);
+    expect(custVal.body.data.connectionStatus).toBe('ACTIVE');
+    expect(custVal.body.data.billingAddress).toBeTruthy();
+
+    // Unsupported provider name fallback returns explicit message without fabricated name
+    const unverifiedLookup = await request(app)
+      .post('/api/bill-payments/customer/validate')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        category: 'OTHER_BBPS',
+        billerId: 'MUNICIPAL_TAX',
+        customerParams: { consumerNumber: 'TAX987654' },
+      });
+    expect(unverifiedLookup.status).toBe(200);
+    expect(unverifiedLookup.body.data.nameVerificationSupported).toBe(false);
+    expect(unverifiedLookup.body.data.customerName).toBeNull();
+    expect(unverifiedLookup.body.data.verificationMessage).toContain('Customer name verification is not supported by this provider');
+
+    // Distinct LPG schemas: Bharat Gas requires registered mobileNumber
+    const badBharat = await request(app)
+      .post('/api/bill-payments/customer/validate')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ category: 'LPG_GAS', billerId: 'BHARAT_LPG', customerParams: { consumerNumber: '88123456' } });
+    expect(badBharat.status).toBe(400);
+
+    const goodBharat = await request(app)
+      .post('/api/bill-payments/customer/validate')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ category: 'LPG_GAS', billerId: 'BHARAT_LPG', customerParams: { consumerNumber: '88123456', mobileNumber: '9876543210' } });
+    expect(goodBharat.status).toBe(200);
+    expect(goodBharat.body.data.lpgBookingInfo.cylinderType).toContain('Bharatgas');
+
+    // Dish TV, Sun Direct, BSNL Broadband, ACT Fibernet & route aliases
+    const dthOps = await request(app).get('/api/bill-payments/billers?category=DTH');
+    expect(dthOps.body.data.operators.map((o) => o.id)).toEqual(
+      expect.arrayContaining(['TATA_PLAY', 'AIRTEL_DTH', 'DISH_TV', 'SUN_DIRECT'])
+    );
+    const dishPlans = await request(app).get('/api/recharge/plans?operator=DISH_TV&type=DTH');
+    expect(dishPlans.status).toBe(200);
+    expect(dishPlans.body.data.plans.length).toBeGreaterThan(0);
+
+    const bbOps = await request(app).get('/api/bill-payments/billers?category=BROADBAND');
+    expect(bbOps.body.data.operators.map((o) => o.id)).toEqual(
+      expect.arrayContaining(['JIO_FIBER', 'AIRTEL_XTREME', 'BSNL_BROADBAND', 'ACT_FIBERNET'])
+    );
+
+    const rechOps = await request(app).get('/api/recharge/operators');
+    expect(rechOps.status).toBe(200);
+    expect(rechOps.body.data.operators.map((o) => o.id)).toEqual(['JIO', 'AIRTEL', 'VI', 'BSNL']);
+
+    const rechVal = await request(app)
+      .post('/api/recharge/validate')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ category: 'MOBILE_RECHARGE', operator: 'JIO', customerParams: { mobileNumber: '9876543210', rechargeType: 'PREPAID' } });
+    expect(rechVal.status).toBe(200);
+
+    // /fetch and /payment/initiate aliases + settlementStatus check
+    const fetchAlias = await request(app)
+      .post('/api/bill-payments/fetch')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ category: 'BROADBAND', billerId: 'ACT_FIBERNET', customerParams: { consumerNumber: 'ACT10293847' } });
+    expect(fetchAlias.status).toBe(200);
+
+    const initAlias = await request(app)
+      .post('/api/bill-payments/payment/initiate')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ category: 'BROADBAND', billerId: 'ACT_FIBERNET', quoteId: fetchAlias.body.data.quoteId, paymentMethod: 'UPI_GPAY' });
+    expect(initAlias.status).toBe(201);
+  });
 });

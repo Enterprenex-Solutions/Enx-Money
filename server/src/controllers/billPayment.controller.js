@@ -50,6 +50,35 @@ class BillPaymentController {
     }
   }
 
+  static async getRechargeOperators(req, res, next) {
+    try {
+      const adapter = getProviderAdapter();
+      const { search } = req.query;
+      const result = await adapter.getOperators({ category: 'MOBILE_RECHARGE', search });
+      return successResponse(res, {
+        statusCode: 200,
+        message: 'Mobile recharge operators retrieved',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async getBillerMetadata(req, res, next) {
+    try {
+      const adapter = getProviderAdapter();
+      const result = await adapter.getBillerMetadata(req.params.biller_id);
+      return successResponse(res, {
+        statusCode: 200,
+        message: 'Biller metadata retrieved',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async detectOperator(req, res, next) {
     try {
       const adapter = getProviderAdapter();
@@ -204,7 +233,7 @@ class BillPaymentController {
         resolvedBillerId = quote.billerId;
         resolvedBillerName = quote.billerName;
         resolvedAccountRef = quote.rawAccountRef;
-        resolvedParams = quote.customerParams;
+        resolvedParams = { ...quote.customerParams, customerName: quote.billSummary?.customerName || quote.customerParams?.customerName || null };
         resolvedAmountPaise = body.customAmountPaise && quote.billSummary?.partialPayAllowed
           ? Number(body.customAmountPaise)
           : quote.amountPaise;

@@ -127,15 +127,15 @@ const OPERATORS = [
     ],
   },
 
-  // LPG Gas Booking (separate from Piped Gas)
+  // LPG Gas Booking (separate from Piped Gas — distinct provider-specific input fields)
   {
     id: 'INDANE_LPG',
     name: 'Indane Gas (IndianOil)',
     category: 'LPG_GAS',
     states: ['ALL'],
     fields: [
-      { key: 'consumerNumber', label: '17-Digit LPG ID or Registered Mobile', type: 'text', required: true, pattern: '^[A-Za-z0-9]{6,17}$', placeholder: 'LPG ID or 10-digit mobile' },
-      { key: 'distributorCode', label: 'Distributor Code (Optional)', type: 'text', required: false, placeholder: 'e.g. IND4310' },
+      { key: 'consumerNumber', label: '17-Digit Indane LPG ID', type: 'text', required: true, pattern: '^[A-Za-z0-9]{6,17}$', placeholder: 'e.g. 7000123456789012' },
+      { key: 'distributorCode', label: 'Indane Distributor Code (Optional)', type: 'text', required: false, placeholder: 'e.g. IND4310' },
     ],
   },
   {
@@ -144,7 +144,8 @@ const OPERATORS = [
     category: 'LPG_GAS',
     states: ['ALL'],
     fields: [
-      { key: 'consumerNumber', label: 'Registered Contact Number / LPG ID', type: 'text', required: true, pattern: '^[A-Za-z0-9]{6,17}$', placeholder: '10-digit mobile or LPG ID' },
+      { key: 'consumerNumber', label: 'BPCL Consumer Number', type: 'text', required: true, pattern: '^[A-Za-z0-9]{6,17}$', placeholder: 'e.g. 88123456' },
+      { key: 'mobileNumber', label: 'Registered Mobile Number', type: 'tel', required: true, pattern: '^[6-9]\\d{9}$', placeholder: '10-digit registered mobile' },
     ],
   },
   {
@@ -153,7 +154,8 @@ const OPERATORS = [
     category: 'LPG_GAS',
     states: ['ALL'],
     fields: [
-      { key: 'consumerNumber', label: 'Consumer Number / Registered Mobile', type: 'text', required: true, pattern: '^[A-Za-z0-9]{6,17}$', placeholder: 'Consumer ID or Mobile' },
+      { key: 'consumerNumber', label: 'HP Gas Consumer ID', type: 'text', required: true, pattern: '^[A-Za-z0-9]{6,17}$', placeholder: 'e.g. HP9012345' },
+      { key: 'dealerCode', label: 'HPCL Distributor ID (Optional)', type: 'text', required: false, placeholder: 'e.g. HPC2209' },
     ],
   },
 
@@ -233,6 +235,20 @@ const OPERATORS = [
     states: ['ALL'],
     fields: [{ key: 'consumerNumber', label: 'Customer ID', type: 'text', required: true, pattern: '^\\d{8,12}$', placeholder: '10-digit Customer ID' }],
   },
+  {
+    id: 'DISH_TV',
+    name: 'Dish TV',
+    category: 'DTH',
+    states: ['ALL'],
+    fields: [{ key: 'consumerNumber', label: 'Viewing Card (VC) / Registered Mobile', type: 'text', required: true, pattern: '^\\d{8,12}$', placeholder: '11-digit VC Number' }],
+  },
+  {
+    id: 'SUN_DIRECT',
+    name: 'Sun Direct DTH',
+    category: 'DTH',
+    states: ['ALL'],
+    fields: [{ key: 'consumerNumber', label: 'Smart Card Number', type: 'text', required: true, pattern: '^\\d{8,12}$', placeholder: '11-digit Smart Card No' }],
+  },
 
   // Data Card Recharge
   {
@@ -267,10 +283,27 @@ const OPERATORS = [
   },
   {
     id: 'AIRTEL_XTREME',
-    name: 'Airtel Xstream Fiber',
+    name: 'Airtel Xstream Fiber / Broadband',
     category: 'BROADBAND',
     states: ['ALL'],
     fields: [{ key: 'consumerNumber', label: 'Account / Landline No with STD', type: 'text', required: true, pattern: '^[A-Za-z0-9]{8,16}$', placeholder: 'e.g. 04041234567' }],
+  },
+  {
+    id: 'BSNL_BROADBAND',
+    name: 'BSNL Broadband / Bharat Fiber',
+    category: 'BROADBAND',
+    states: ['ALL'],
+    fields: [{ key: 'consumerNumber', label: 'BB Account Number / Telephone with STD', type: 'text', required: true, pattern: '^[A-Za-z0-9]{8,16}$', placeholder: 'e.g. 02402401234' }],
+  },
+  {
+    id: 'ACT_FIBERNET',
+    name: 'ACT Fibernet',
+    category: 'BROADBAND',
+    states: ['ALL'],
+    fields: [
+      { key: 'consumerNumber', label: 'ACT Account No / User ID', type: 'text', required: true, pattern: '^[A-Za-z0-9]{6,16}$', placeholder: 'e.g. ACT10293847' },
+      { key: 'mobileNumber', label: 'Registered Mobile (Optional)', type: 'tel', required: false, pattern: '^[6-9]\\d{9}$', placeholder: '10-digit mobile' },
+    ],
   },
   {
     id: 'BSNL_LANDLINE',
@@ -457,6 +490,20 @@ class MockBbpsProviderAdapter extends BaseBillProviderAdapter {
     return BILL_CATEGORIES;
   }
 
+  _enrichBillerMeta(op) {
+    const isRechargeCat = ['MOBILE_RECHARGE', 'DTH', 'DATA_CARD'].includes(op.category);
+    const lookupSupported = op.id !== 'MUNICIPAL_TAX';
+    return {
+      ...op,
+      billerId: op.id,
+      billerName: op.name,
+      customerLookupSupported: lookupSupported,
+      billFetchSupported: !isRechargeCat,
+      rechargeSupported: isRechargeCat || op.category === 'FASTAG',
+      paymentSupported: true,
+    };
+  }
+
   async getOperators({ category, state, search } = {}) {
     let list = OPERATORS;
     if (category) {
@@ -475,8 +522,23 @@ class MockBbpsProviderAdapter extends BaseBillProviderAdapter {
     }
 
     return {
-      operators: list,
+      operators: list.map((op) => this._enrichBillerMeta(op)),
       states: INDIAN_STATES,
+      mode: 'MOCK',
+      simulated: true,
+    };
+  }
+
+  async getBillerMetadata(billerId) {
+    const id = String(billerId || '').trim().toUpperCase();
+    const op = OPERATORS.find((item) => item.id === id);
+    if (!op) {
+      const err = new Error(`Biller metadata not found for ${billerId}`);
+      err.statusCode = 404;
+      throw err;
+    }
+    return {
+      biller: this._enrichBillerMeta(op),
       mode: 'MOCK',
       simulated: true,
     };
@@ -522,7 +584,11 @@ class MockBbpsProviderAdapter extends BaseBillProviderAdapter {
 
   async getRechargePlans({ operator, rechargeType = 'PREPAID', planCategory } = {}) {
     const op = String(operator || '').trim().toUpperCase();
-    const supported = ['JIO', 'AIRTEL', 'VI', 'BSNL', 'TATA_PLAY', 'AIRTEL_DTH', 'JIOFI_DATACARD', 'AIRTEL_DATACARD', 'VI_DATACARD'];
+    const supported = [
+      'JIO', 'AIRTEL', 'VI', 'BSNL',
+      'TATA_PLAY', 'AIRTEL_DTH', 'DISH_TV', 'SUN_DIRECT',
+      'JIOFI_DATACARD', 'AIRTEL_DATACARD', 'VI_DATACARD',
+    ];
     if (!supported.includes(op)) {
       const err = new Error(`Unsupported recharge operator: ${operator}`);
       err.statusCode = 400;
@@ -544,7 +610,7 @@ class MockBbpsProviderAdapter extends BaseBillProviderAdapter {
       };
     }
 
-    if (['TATA_PLAY', 'AIRTEL_DTH'].includes(op)) {
+    if (['TATA_PLAY', 'AIRTEL_DTH', 'DISH_TV', 'SUN_DIRECT'].includes(op)) {
       return {
         operator: op,
         rechargeType: 'DTH',
@@ -613,13 +679,16 @@ class MockBbpsProviderAdapter extends BaseBillProviderAdapter {
       throw err;
     }
 
+    const hasConsumerField = (biller.fields || []).some((f) => f.key === 'consumerNumber');
     for (const field of biller.fields || []) {
-      const fallbackVal =
-        field.key === 'mobileNumber' || field.key === 'consumerNumber'
-          ? primaryVal
-          : field.key === 'rechargeType'
-            ? 'PREPAID'
-            : '';
+      const isPrimaryField =
+        field.key === 'consumerNumber' ||
+        (field.key === 'mobileNumber' && field.required && !hasConsumerField);
+      const fallbackVal = isPrimaryField
+        ? primaryVal
+        : field.key === 'rechargeType'
+          ? 'PREPAID'
+          : '';
       const val = String(customerParams[field.key] ?? fallbackVal).trim();
       if (field.required && !val) {
         const err = new Error(`${field.label} is required.`);
@@ -636,27 +705,76 @@ class MockBbpsProviderAdapter extends BaseBillProviderAdapter {
       }
     }
 
+    const enriched = this._enrichBillerMeta(biller);
+    const nameSupported = enriched.customerLookupSupported;
+    const customerName = nameSupported ? 'Sandbox Verified Account Holder (Mock)' : null;
+    const verificationMessage = nameSupported
+      ? 'Customer account verified via Sandbox BBPS Adapter (Mock).'
+      : 'Customer name verification is not supported by this provider. Please verify your account details before continuing.';
+
+    let lpgBookingInfo;
+    if (biller.category === 'LPG_GAS') {
+      const lpgByProvider = {
+        INDANE_LPG: {
+          cylinderType: 'Indane 14.2 Kg Domestic Refill',
+          distributorName: 'Indane Urban Gas Agency (Sandbox)',
+          bookingEligible: true,
+          estimatedDelivery: 'Within 2-3 Days',
+          connectionStatus: 'ACTIVE',
+        },
+        BHARAT_LPG: {
+          cylinderType: 'Bharatgas 14.2 Kg Domestic Cylinder',
+          distributorName: 'BPCL City Distributors (Sandbox)',
+          bookingEligible: true,
+          estimatedDelivery: 'Within 48 Hours',
+          connectionStatus: 'ACTIVE',
+        },
+        HP_LPG: {
+          cylinderType: 'HP Gas 14.2 Kg Refill Booking',
+          distributorName: 'HPCL Highway Gas Kendra (Sandbox)',
+          bookingEligible: true,
+          estimatedDelivery: 'Within 2-4 Days',
+          connectionStatus: 'ACTIVE',
+        },
+      };
+      lpgBookingInfo = lpgByProvider[biller.id] || {
+        cylinderType: '14.2 Kg Domestic Refill',
+        distributorName: `${biller.name} Agency`,
+        bookingEligible: true,
+        estimatedDelivery: 'Within 2-3 Days',
+        connectionStatus: 'ACTIVE',
+      };
+    }
+
     return {
       valid: true,
+      verificationStatus: 'CUSTOMER_VERIFIED',
       category: biller.category,
       billerId: biller.id,
       billerName: biller.name,
       accountReference: primaryVal,
       maskedAccountRef: maskAccountReference(primaryVal),
-      customerName: 'Ramesh Sharma (Sandbox)',
-      lpgBookingInfo: biller.category === 'LPG_GAS'
-        ? {
-            cylinderType: '14.2 Kg Domestic Refill',
-            distributorName: `${biller.name.split(' ')[0]} Metro Gas Agency`,
-            bookingEligible: true,
-            estimatedDelivery: 'Within 2-3 Days',
-          }
+      customerName,
+      customerLookupSupported: enriched.customerLookupSupported,
+      nameVerificationSupported: nameSupported,
+      verificationMessage,
+      connectionStatus: nameSupported ? 'ACTIVE' : 'UNVERIFIED_NAME',
+      billingAddress: ['ELECTRICITY', 'WATER', 'PIPED_GAS', 'BROADBAND'].includes(biller.category)
+        ? 'Verified Service Address on File (Sandbox Masked)'
         : undefined,
+      lpgBookingInfo,
       fastagAccountInfo: biller.category === 'FASTAG'
         ? {
             tagStatus: 'ACTIVE',
             currentBalancePaise: 21500,
             vehicleClass: 'Car / Jeep / Van (Class 4)',
+          }
+        : undefined,
+      dthAccountInfo: biller.category === 'DTH'
+        ? {
+            accountStatus: 'ACTIVE',
+            currentPack: 'Base HD Pack (Sandbox)',
+            nextRechargeDate: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
           }
         : undefined,
       mode: 'MOCK',
@@ -695,6 +813,10 @@ class MockBbpsProviderAdapter extends BaseBillProviderAdapter {
       billId: `BILL-${biller.id}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
       billNumber: `INV/${new Date().getFullYear()}/${ref.slice(-4).toUpperCase()}78`,
       customerName: validated.customerName,
+      nameVerificationSupported: validated.nameVerificationSupported,
+      verificationMessage: validated.verificationMessage,
+      connectionStatus: validated.connectionStatus,
+      billingAddress: validated.billingAddress,
       consumerNumber: validated.maskedAccountRef,
       maskedAccountRef: validated.maskedAccountRef,
       billerId: biller.id,

@@ -47,10 +47,19 @@ class BbpsRepository {
     return Map<String, dynamic>.from(data as Map);
   }
 
-  Future<Map<String, dynamic>> validateAccount(Map<String, dynamic> payload) async {
-    final data = _verifiedData(await _apiClient.post('/api/v1/bill-payments/validate', body: payload));
+  Future<Map<String, dynamic>> getBillerMetadata(String billerId) async {
+    final data = _verifiedData(
+      await _apiClient.get('/api/v1/bill-payments/billers/${Uri.encodeComponent(billerId)}/metadata'),
+    );
     return Map<String, dynamic>.from(data as Map);
   }
+
+  Future<Map<String, dynamic>> validateAccount(Map<String, dynamic> payload) async {
+    final data = _verifiedData(await _apiClient.post('/api/v1/bill-payments/customer/validate', body: payload));
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> validateCustomer(Map<String, dynamic> payload) => validateAccount(payload);
 
   Future<Map<String, dynamic>> fetchBill(Map<String, dynamic> payload) async {
     final data = _verifiedData(await _apiClient.post('/api/v1/bill-payments/fetch-bill', body: payload));

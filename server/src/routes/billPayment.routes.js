@@ -14,6 +14,8 @@ router.post('/webhook', apiRateLimiter, BillPaymentController.handleWebhook);
 // Catalog & plan discovery endpoints
 router.get('/categories', apiRateLimiter, BillPaymentController.getCategories);
 router.get('/operators', apiRateLimiter, BillPaymentController.getOperators);
+router.get('/billers', apiRateLimiter, BillPaymentController.getOperators);
+router.get('/billers/:biller_id/metadata', apiRateLimiter, BillPaymentController.getBillerMetadata);
 router.post('/detect-operator', apiRateLimiter, BillPaymentController.detectOperator);
 router.get('/recharge/plans', apiRateLimiter, BillPaymentController.getRechargePlans);
 
@@ -21,8 +23,11 @@ router.get('/recharge/plans', apiRateLimiter, BillPaymentController.getRechargeP
 router.use(authenticateToken, apiRateLimiter);
 
 router.post('/validate', BillPaymentController.validateAccount);
+router.post('/customer/validate', BillPaymentController.validateAccount);
 router.post('/fetch-bill', BillPaymentController.fetchBill);
+router.post('/fetch', BillPaymentController.fetchBill);
 router.post('/initiate', BillPaymentController.initiate);
+router.post('/payment/initiate', BillPaymentController.initiate);
 router.post('/payment/verify', BillPaymentController.verifyPayment);
 router.post('/payment/sandbox-simulate', BillPaymentController.sandboxSimulatePayment);
 router.post('/payment/cancel', BillPaymentController.cancelPayment);

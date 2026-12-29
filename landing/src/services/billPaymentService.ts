@@ -48,12 +48,51 @@ export interface BillerField {
 
 export interface BillOperator {
   id: string;
+  billerId?: string;
+  billerName?: string;
   name: string;
   category: BillCategoryId;
   type?: string;
   states: string[];
   circles?: string[];
   fields: BillerField[];
+  customerLookupSupported?: boolean;
+  billFetchSupported?: boolean;
+  rechargeSupported?: boolean;
+  paymentSupported?: boolean;
+}
+
+export interface CustomerValidationResult {
+  valid: boolean;
+  verificationStatus?: string;
+  category: BillCategoryId;
+  billerId: string;
+  billerName: string;
+  accountReference?: string;
+  maskedAccountRef: string;
+  customerName: string | null;
+  customerLookupSupported?: boolean;
+  nameVerificationSupported?: boolean;
+  verificationMessage?: string;
+  connectionStatus?: string;
+  billingAddress?: string;
+  lpgBookingInfo?: {
+    cylinderType: string;
+    distributorName: string;
+    bookingEligible: boolean;
+    estimatedDelivery: string;
+    connectionStatus?: string;
+  };
+  fastagAccountInfo?: {
+    tagStatus: string;
+    currentBalancePaise: number;
+    vehicleClass: string;
+  };
+  dthAccountInfo?: {
+    accountStatus: string;
+    currentPack: string;
+    nextRechargeDate: string;
+  };
 }
 
 export interface RechargePlan {
@@ -223,9 +262,20 @@ export const billPaymentApi = {
     );
   },
 
+  getBillerMetadata: (billerId: string) =>
+    requestJson<{ biller: BillOperator; mode: string; simulated: boolean }>(
+      `/api/bill-payments/billers/${encodeURIComponent(billerId)}/metadata`
+    ),
+
   validateAccount: (payload: Record<string, unknown>) =>
-    requestJson<{ valid: boolean; billerId: string; billerName: string; accountReference: string }>(
-      '/api/bill-payments/validate',
+    requestJson<CustomerValidationResult>(
+      '/api/bill-payments/customer/validate',
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+
+  validateCustomer: (payload: Record<string, unknown>) =>
+    requestJson<CustomerValidationResult>(
+      '/api/bill-payments/customer/validate',
       { method: 'POST', body: JSON.stringify(payload) }
     ),
 
