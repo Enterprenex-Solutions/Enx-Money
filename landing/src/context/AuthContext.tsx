@@ -7,9 +7,9 @@ interface AuthContextType {
   isAuthenticated: boolean;
   loading: boolean;
   login: (identifier: string, pass: string) => Promise<{ success: boolean; message?: string }>;
-  register: (params: { name: string; email: string; phone: string; password: string; businessName: string }) => Promise<{ success: boolean; message?: string }>;
-  sendOtp: (emailOrPhone: string) => Promise<{ success: boolean; message: string; otp?: string }>;
-  verifyOtp: (emailOrPhone: string, otp: string) => Promise<{ success: boolean; message: string }>;
+  register: (params: { name: string; email: string; phone: string; password: string; businessName: string; emailVerificationProof?: string; consentGiven?: boolean }) => Promise<{ success: boolean; message?: string }>;
+  sendOtp: (emailOrPhone: string, purpose?: 'AUTH' | 'REGISTRATION') => Promise<{ success: boolean; message: string; otp?: string }>;
+  verifyOtp: (emailOrPhone: string, otp: string, purpose?: 'AUTH' | 'REGISTRATION') => Promise<{ success: boolean; message: string; token?: string; user?: AuthUser; verificationProof?: string }>;
   forgotPassword: (emailOrPhone: string) => Promise<{ success: boolean; message: string }>;
   verifyResetOtp: (emailOrPhone: string, otp: string) => Promise<{ success: boolean; resetToken?: string; message: string }>;
   resetPassword: (params: { emailOrPhone: string; otp?: string; resetToken?: string; newPassword: string }) => Promise<{ success: boolean; message: string }>;
@@ -57,7 +57,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const register = async (params: { name: string; email: string; phone: string; password: string; businessName: string }) => {
+  const register = async (params: { name: string; email: string; phone: string; password: string; businessName: string; emailVerificationProof?: string; consentGiven?: boolean }) => {
     setLoading(true);
     try {
       const res = await api.register(params);
@@ -72,12 +72,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const sendOtp = async (emailOrPhone: string) => {
-    return await api.sendOtp(emailOrPhone);
+  const sendOtp = async (emailOrPhone: string, purpose: 'AUTH' | 'REGISTRATION' = 'REGISTRATION') => {
+    return await api.sendOtp(emailOrPhone, purpose);
   };
 
-  const verifyOtp = async (emailOrPhone: string, otp: string) => {
-    return await api.verifyOtp(emailOrPhone, otp);
+  const verifyOtp = async (emailOrPhone: string, otp: string, purpose: 'AUTH' | 'REGISTRATION' = 'REGISTRATION') => {
+    const res = await api.verifyOtp(emailOrPhone, otp, purpose);
+    if (res.success && res.token && res.user) {
+      setUser(res.user);
+      setToken(res.token);
+    }
+    return res;
   };
 
   const forgotPassword = async (emailOrPhone: string) => {

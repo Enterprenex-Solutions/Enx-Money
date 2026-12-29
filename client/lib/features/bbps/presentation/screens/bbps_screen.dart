@@ -1445,8 +1445,10 @@ class _BillerDetailsPageState extends State<_BillerDetailsPage> {
 
   bool _busy = false;
   bool _savingBiller = false;
+  bool _customerConfirmed = false;
   String? _error;
   String? _saveNotice;
+  Map<String, dynamic>? _customerLookup;
   Map<String, dynamic>? _fetchedBill;
   List<Map<String, dynamic>> _plans = [];
   String? _selectedPlanId;
@@ -1558,7 +1560,7 @@ class _BillerDetailsPageState extends State<_BillerDetailsPage> {
     }
   }
 
-  Future<void> _handlePrimaryAction() async {
+  Future<void> _fetchCustomerDetails() async {
     final params = _collectParams();
     if (!_validateInputsLocally(params)) return;
     final accountRef = _primaryAccountRef(params);
@@ -1567,55 +1569,44 @@ class _BillerDetailsPageState extends State<_BillerDetailsPage> {
     setState(() {
       _busy = true;
       _error = null;
+      _customerLookup = null;
+      _customerConfirmed = false;
+      _fetchedBill = null;
     });
 
     try {
-      if (_isPlanCategory) {
-        await widget.repository.validateAccount({
-          'category': widget.category.id,
-          'billerId': billerId,
-          'accountReference': accountRef,
-          'customerParams': params,
-        });
+      final lookup = await widget.repository.validateCustomer({
+        'category': widget.category.id,
+        'billerId': billerId,
+        'accountReference': accountRef,
+        'customerParams': params,
+      });
+      if (!mounted) return;
+      setState(() => _customerLookup = lookup);
+    } catch (e) {
+      if (mounted) setState(() => _error = _cleanErr(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
-        final customRupees = double.tryParse(_amountCtrl.text.trim());
-        Map<String, dynamic>? pickedPlan;
-        for (final p in _plans) {
-          if (p['id'].toString() == _selectedPlanId) {
-            pickedPlan = p;
-            break;
-          }
-        }
-        final amountPaise = (customRupees != null && customRupees >= 1)
-            ? (customRupees * 100).round()
-            : ((pickedPlan?['amountPaise'] as num?)?.toInt() ?? 29900);
+  Future<void> _confirmCustomerAndProceed() async {
+    if (_customerLookup == null) return;
+    setState(() {
+      _customerConfirmed = true;
+      _error = null;
+    });
 
-        if (!mounted) return;
-        setState(() => _busy = false);
+    if (_isPlanCategory) {
+      return;
+    }
 
-        await _showUpiCheckoutBottomSheet(
-          context: context,
-          repository: widget.repository,
-          billerName: widget.biller['name'].toString(),
-          accountReference: accountRef,
-          summarySubtitle: pickedPlan != null && (customRupees == null || customRupees < 1)
-              ? '${pickedPlan['name']} • ${pickedPlan['validity'] ?? ''}'
-              : '${widget.category.name} Direct Top-up',
-          amountPaise: amountPaise,
-          payload: {
-            'category': widget.category.id,
-            'billerId': billerId,
-            'operator': billerId,
-            'accountReference': accountRef,
-            'rechargeType': widget.category.id,
-            'amountPaise': amountPaise,
-            if (pickedPlan != null && (customRupees == null || customRupees < 1)) 'planId': pickedPlan['id'],
-            'customerParams': params,
-          },
-        );
-        return;
-      }
+    final params = _collectParams();
+    final accountRef = _primaryAccountRef(params);
+    final billerId = widget.biller['id'].toString();
 
+    setState(() => _busy = true);
+    try {
       final customRupees = double.tryParse(_amountCtrl.text.trim());
       final customAmountPaise =
           ((widget.category.id == 'FASTAG' || widget.category.id == 'CREDIT_CARD') &&
@@ -1635,17 +1626,69 @@ class _BillerDetailsPageState extends State<_BillerDetailsPage> {
       if (!mounted) return;
       setState(() => _fetchedBill = bill);
     } catch (e) {
-      if (mounted) setState(() => _error = _cleanErr(e));
+      if (mounted) {
+        setState(() {
+          _customerConfirmed = false;
+          _error = _cleanErr(e);
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _payFetchedBill() async {
-    final bill = _fetchedBill;
-    if (bill == null) return;
+  Future<void> _payPlanCategory() async {
+    if (!_customerConfirmed || _customerLookup == null) return;
     final params = _collectParams();
     final accountRef = _primaryAccountRef(params);
+    final billerId = widget.biller['id'].toString();
+    final customRupees = double.tryParse(_amountCtrl.text.trim());
+
+    Map<String, dynamic>? pickedPlan;
+    for (final p in _plans) {
+      if (p['id'].toString() == _selectedPlanId) {
+        pickedPlan = p;
+        break;
+      }
+    }
+    final amountPaise = (customRupees != null && customRupees >= 1)
+        ? (customRupees * 100).round()
+        : ((pickedPlan?['amountPaise'] as num?)?.toInt() ?? 29900);
+
+    await _showUpiCheckoutBottomSheet(
+      context: context,
+      repository: widget.repository,
+      billerName: widget.biller['name'].toString(),
+      accountReference: _customerLookup!['maskedAccountRef']?.toString() ?? accountRef,
+      summarySubtitle: pickedPlan != null && (customRupees == null || customRupees < 1)
+          ? '${pickedPlan['name']} • ${pickedPlan['validity'] ?? ''}'
+          : '${widget.category.name} Direct Top-up',
+      amountPaise: amountPaise,
+      payload: {
+        'category': widget.category.id,
+        'billerId': billerId,
+        'operator': billerId,
+        'accountReference': accountRef,
+        'rechargeType': widget.category.id,
+        'amountPaise': amountPaise,
+        if (pickedPlan != null && (customRupees == null || customRupees < 1)) 'planId': pickedPlan['id'],
+        'customerParams': params,
+      },
+    );
+  }
+
+  Future<void> _payFetchedBill() async {
+    final bill = _fetchedBill;
+    if (bill == null || !_customerConfirmed) return;
+    final params = _collectParams();
+    final accountRef = _primaryAccountRef(params);
+    final customRupees = double.tryParse(_amountCtrl.text.trim());
+    final isOverride = (widget.category.id == 'FASTAG' || widget.category.id == 'CREDIT_CARD') &&
+        customRupees != null &&
+        customRupees >= 10;
+    final payablePaise = isOverride
+        ? (customRupees * 100).round()
+        : ((bill['amountPaise'] as num?)?.toInt() ?? 0);
 
     await _showUpiCheckoutBottomSheet(
       context: context,
@@ -1653,13 +1696,14 @@ class _BillerDetailsPageState extends State<_BillerDetailsPage> {
       billerName: bill['billerName']?.toString() ?? widget.biller['name'].toString(),
       accountReference: bill['consumerNumber']?.toString() ?? accountRef,
       summarySubtitle: 'Bill #${bill['billNumber']} • Due ${bill['dueDate']}',
-      amountPaise: (bill['amountPaise'] as num?)?.toInt() ?? 0,
+      amountPaise: payablePaise,
       payload: {
         'category': widget.category.id,
         'billerId': widget.biller['id'].toString(),
         'quoteId': bill['quoteId'],
         'accountReference': accountRef,
         'customerParams': params,
+        if (isOverride) 'customAmountPaise': payablePaise,
       },
     );
   }
@@ -1673,8 +1717,10 @@ class _BillerDetailsPageState extends State<_BillerDetailsPage> {
     final isCreditCard = widget.category.id == 'CREDIT_CARD';
     final isLpg = widget.category.id == 'LPG_GAS';
 
-    final lpgInfo = _fetchedBill?['lpgBookingInfo'] as Map?;
-    final fastagInfo = _fetchedBill?['fastagAccountInfo'] as Map?;
+    final lookupLpgInfo = _customerLookup?['lpgBookingInfo'] as Map?;
+    final lookupFastagInfo = _customerLookup?['fastagAccountInfo'] as Map?;
+    final lookupDthInfo = _customerLookup?['dthAccountInfo'] as Map?;
+    final nameSupported = _customerLookup?['nameVerificationSupported'] != false && _customerLookup?['customerName'] != null;
 
     return Scaffold(
       backgroundColor: AppColors.surfaceBackground(context),
@@ -1729,7 +1775,7 @@ class _BillerDetailsPageState extends State<_BillerDetailsPage> {
 
           const SizedBox(height: 16),
 
-          // Dynamic Biller Input Form
+          // Step 1: Dynamic Biller Customer Identification Form
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -1740,15 +1786,17 @@ class _BillerDetailsPageState extends State<_BillerDetailsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Enter Customer Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5)),
+                const Text('Enter Customer Identification Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5)),
                 const SizedBox(height: 14),
                 for (final f in _fields) ...[
                   TextField(
                     controller: _ctrlFor(f['key'].toString()),
                     keyboardType: f['type'] == 'tel' ? TextInputType.phone : TextInputType.text,
                     onChanged: (_) {
-                      if (_fetchedBill != null || _error != null) {
+                      if (_customerLookup != null || _customerConfirmed || _fetchedBill != null || _error != null) {
                         setState(() {
+                          _customerLookup = null;
+                          _customerConfirmed = false;
                           _fetchedBill = null;
                           _error = null;
                         });
@@ -1764,73 +1812,6 @@ class _BillerDetailsPageState extends State<_BillerDetailsPage> {
                   const SizedBox(height: 14),
                 ],
 
-                if (isFastag || isCreditCard || _isPlanCategory) ...[
-                  Text(
-                    isFastag
-                        ? 'Select or Enter Recharge Amount (₹)'
-                        : isCreditCard
-                            ? 'Optional Custom Pay Amount (₹)'
-                            : 'Optional Custom Amount (₹)',
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: ['200', '500', '1000', '2000'].map((amt) {
-                      return ActionChip(
-                        label: Text('₹$amt', style: const TextStyle(fontWeight: FontWeight.bold)),
-                        onPressed: () => setState(() {
-                          _amountCtrl.text = amt;
-                          _fetchedBill = null;
-                        }),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _amountCtrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setState(() => _fetchedBill = null),
-                    decoration: InputDecoration(
-                      labelText: _isPlanCategory ? 'Custom Amount (leave blank to use pack)' : 'Amount (₹)',
-                      prefixText: '₹ ',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                ],
-
-                if (_isPlanCategory && _plans.isNotEmpty) ...[
-                  Text('Available ${widget.category.name} Packs', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
-                  const SizedBox(height: 8),
-                  for (final p in _plans)
-                    Card(
-                      elevation: 0,
-                      margin: const EdgeInsets.only(bottom: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(
-                          color: _selectedPlanId == p['id'].toString() ? AppColors.brandBlue : borderCol,
-                          width: _selectedPlanId == p['id'].toString() ? 1.5 : 1,
-                        ),
-                      ),
-                      child: RadioListTile<String>(
-                        value: p['id'].toString(),
-                        groupValue: _selectedPlanId,
-                        onChanged: (v) => setState(() {
-                          _selectedPlanId = v;
-                          _amountCtrl.clear();
-                        }),
-                        title: Text(
-                          '${p['name']} • ${_formatRupees(p['amountPaise'])}',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                        ),
-                        subtitle: Text('${p['validity'] ?? ''} • ${p['benefits'] ?? p['totalData'] ?? ''}', style: const TextStyle(fontSize: 12)),
-                      ),
-                    ),
-                  const SizedBox(height: 8),
-                ],
-
                 if (_error != null) ...[
                   _ErrorBanner(message: _error!),
                   const SizedBox(height: 12),
@@ -1839,26 +1820,23 @@ class _BillerDetailsPageState extends State<_BillerDetailsPage> {
                 SizedBox(
                   width: double.infinity,
                   height: 48,
-                  child: FilledButton(
-                    onPressed: _busy ? null : _handlePrimaryAction,
+                  child: FilledButton.icon(
+                    onPressed: _busy ? null : _fetchCustomerDetails,
+                    icon: _busy
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
+                          )
+                        : const Icon(Icons.person_search_rounded, size: 20),
+                    label: Text(
+                      _busy ? 'Verifying with Provider...' : 'Fetch Customer Details',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.brandBlue,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    child: _busy
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
-                          )
-                        : Text(
-                            _isPlanCategory
-                                ? 'Validate & Continue to Pay'
-                                : isLpg
-                                    ? 'Validate & Fetch Booking'
-                                    : 'Fetch Bill',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                          ),
                   ),
                 ),
 
@@ -1891,8 +1869,199 @@ class _BillerDetailsPageState extends State<_BillerDetailsPage> {
             ),
           ),
 
-          // Verified Bill / Booking Summary Card
-          if (_fetchedBill != null) ...[
+          // Step 2: Real-Time Customer Identification Verification & Confirmation Card
+          if (_customerLookup != null) ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: AppColors.brandBlue.withValues(alpha: 0.5), width: 1.5),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(Icons.verified_user_rounded, color: AppColors.brandBlue, size: 20),
+                          SizedBox(width: 8),
+                          Text('Customer Identification', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                        ],
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: AppColors.brandBlue.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          _customerLookup!['connectionStatus']?.toString() ?? 'VERIFIED',
+                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: AppColors.brandBlue),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (nameSupported)
+                    _BillDetailRow(
+                      label: 'Customer Name',
+                      value: _customerLookup!['customerName'].toString(),
+                    )
+                  else
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.warning.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
+                      ),
+                      child: Text(
+                        _customerLookup!['verificationMessage']?.toString() ??
+                            'Customer name verification is not supported by this provider. Please verify your account details before continuing.',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  _BillDetailRow(
+                    label: 'Masked Account ID',
+                    value: _customerLookup!['maskedAccountRef']?.toString() ?? '-',
+                  ),
+                  _BillDetailRow(label: 'Provider / Biller', value: _customerLookup!['billerName']?.toString() ?? '-'),
+                  if (_customerLookup!['billingAddress'] != null)
+                    _BillDetailRow(label: 'Service Address', value: _customerLookup!['billingAddress'].toString()),
+                  if (lookupLpgInfo != null) ...[
+                    _BillDetailRow(label: 'Cylinder Type', value: lookupLpgInfo['cylinderType']?.toString() ?? '-'),
+                    _BillDetailRow(label: 'Distributor', value: lookupLpgInfo['distributorName']?.toString() ?? '-'),
+                    _BillDetailRow(label: 'Estimated Delivery', value: lookupLpgInfo['estimatedDelivery']?.toString() ?? '-'),
+                  ],
+                  if (lookupFastagInfo != null) ...[
+                    _BillDetailRow(label: 'Tag Status', value: '${lookupFastagInfo['tagStatus']} (${lookupFastagInfo['vehicleClass']})'),
+                    _BillDetailRow(label: 'Tag Balance', value: _formatRupees(lookupFastagInfo['currentBalancePaise'])),
+                  ],
+                  if (lookupDthInfo != null) ...[
+                    _BillDetailRow(label: 'Current Pack', value: '${lookupDthInfo['currentPack']} (${lookupDthInfo['accountStatus']})'),
+                    _BillDetailRow(label: 'Next Due Date', value: lookupDthInfo['nextRechargeDate']?.toString() ?? '-'),
+                  ],
+                  if (!_customerConfirmed) ...[
+                    const Divider(height: 22),
+                    Text(
+                      isLpg
+                          ? 'Is this your LPG Gas connection?'
+                          : 'Is this your account? Please confirm to continue.',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _busy
+                                ? null
+                                : () => setState(() {
+                                      _customerLookup = null;
+                                      _customerConfirmed = false;
+                                      _fetchedBill = null;
+                                    }),
+                            child: const Text('No, Change Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: _busy ? null : _confirmCustomerAndProceed,
+                            style: FilledButton.styleFrom(backgroundColor: AppColors.success),
+                            child: const Text('Yes, Continue', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+
+          // Step 3A: DTH / Data Card Plans (Shown ONLY after customer confirmation)
+          if (_customerConfirmed && _isPlanCategory) ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: borderCol),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Select ${widget.category.name} Plan', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    children: ['200', '500', '1000', '2000'].map((amt) {
+                      return ActionChip(
+                        label: Text('₹$amt', style: const TextStyle(fontWeight: FontWeight.bold)),
+                        onPressed: () => setState(() => _amountCtrl.text = amt),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _amountCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'Custom Amount (leave blank to use pack)',
+                      prefixText: '₹ ',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  for (final p in _plans)
+                    Card(
+                      elevation: 0,
+                      margin: const EdgeInsets.only(bottom: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(
+                          color: _selectedPlanId == p['id'].toString() ? AppColors.brandBlue : borderCol,
+                          width: _selectedPlanId == p['id'].toString() ? 1.5 : 1,
+                        ),
+                      ),
+                      child: RadioListTile<String>(
+                        value: p['id'].toString(),
+                        groupValue: _selectedPlanId,
+                        onChanged: (v) => setState(() {
+                          _selectedPlanId = v;
+                          _amountCtrl.clear();
+                        }),
+                        title: Text(
+                          '${p['name']} • ${_formatRupees(p['amountPaise'])}',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                        ),
+                        subtitle: Text('${p['validity'] ?? ''} • ${p['benefits'] ?? p['totalData'] ?? ''}', style: const TextStyle(fontSize: 12)),
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: FilledButton(
+                      onPressed: _payPlanCategory,
+                      style: FilledButton.styleFrom(backgroundColor: AppColors.success),
+                      child: const Text('Proceed to UPI Payment', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          // Step 3B: Verified Bill / Booking Summary Card (Shown ONLY after customer confirmation)
+          if (_customerConfirmed && _fetchedBill != null) ...[
             const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.all(16),
@@ -1912,7 +2081,7 @@ class _BillerDetailsPageState extends State<_BillerDetailsPage> {
                           const Icon(Icons.check_circle_rounded, color: AppColors.success, size: 20),
                           const SizedBox(width: 8),
                           Text(
-                            isLpg ? 'LPG Cylinder Verified' : 'Bill Details Fetched',
+                            isLpg ? 'Cylinder Booking Ready' : 'Outstanding Bill Retrieved',
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                           ),
                         ],
@@ -1931,24 +2100,34 @@ class _BillerDetailsPageState extends State<_BillerDetailsPage> {
                     ],
                   ),
                   const SizedBox(height: 14),
-                  _BillDetailRow(label: 'Customer Name', value: _fetchedBill!['customerName']?.toString() ?? '-'),
-                  _BillDetailRow(
-                    label: 'Consumer / Account ID',
-                    value: _fetchedBill!['consumerNumber']?.toString() ?? _fetchedBill!['maskedAccountRef']?.toString() ?? '-',
-                  ),
-                  _BillDetailRow(label: 'Biller / Board', value: _fetchedBill!['billerName']?.toString() ?? '-'),
                   _BillDetailRow(label: 'Bill Number', value: _fetchedBill!['billNumber']?.toString() ?? '-'),
                   if (_fetchedBill!['billingPeriod'] != null)
                     _BillDetailRow(label: 'Billing Period', value: _fetchedBill!['billingPeriod'].toString()),
                   _BillDetailRow(label: 'Due Date', value: _fetchedBill!['dueDate']?.toString() ?? '-'),
-                  if (lpgInfo != null) ...[
-                    _BillDetailRow(label: 'Cylinder Type', value: lpgInfo['cylinderType']?.toString() ?? '-'),
-                    _BillDetailRow(label: 'Distributor', value: lpgInfo['distributorName']?.toString() ?? '-'),
+                  if (isFastag || isCreditCard) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      children: ['500', '1000', '2000', '5000'].map((amt) {
+                        return ActionChip(
+                          label: Text('₹$amt', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          onPressed: () => setState(() => _amountCtrl.text = amt),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _amountCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        labelText: isFastag ? 'Recharge Amount (₹)' : 'Custom Pay Amount (₹)',
+                        prefixText: '₹ ',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
                   ],
-                  if (fastagInfo != null) ...[
-                    _BillDetailRow(label: 'Tag Status', value: '${fastagInfo['tagStatus']} (${fastagInfo['vehicleClass']})'),
-                    _BillDetailRow(label: 'Tag Balance', value: _formatRupees(fastagInfo['currentBalancePaise'])),
-                  ],
+                  const SizedBox(height: 6),
                   _BillDetailRow(label: 'Convenience Fee', value: '₹0.00 (Zero Fee)'),
                   const Divider(height: 22),
                   Row(
@@ -1956,7 +2135,9 @@ class _BillerDetailsPageState extends State<_BillerDetailsPage> {
                     children: [
                       const Text('Total Payable', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                       Text(
-                        _formatRupees(_fetchedBill!['outstandingAmountPaise'] ?? _fetchedBill!['amountPaise']),
+                        (isFastag || isCreditCard) && (double.tryParse(_amountCtrl.text.trim()) ?? 0) >= 10
+                            ? '₹${double.parse(_amountCtrl.text.trim()).toStringAsFixed(2)}'
+                            : _formatRupees(_fetchedBill!['outstandingAmountPaise'] ?? _fetchedBill!['amountPaise']),
                         style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 22, color: AppColors.brandBlue),
                       ),
                     ],
@@ -1972,9 +2153,7 @@ class _BillerDetailsPageState extends State<_BillerDetailsPage> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                       child: Text(
-                        isLpg
-                            ? 'Book Cylinder & Pay ${_formatRupees(_fetchedBill!['amountPaise'])}'
-                            : 'Proceed to Pay ${_formatRupees(_fetchedBill!['amountPaise'])}',
+                        isLpg ? 'Book Cylinder & Pay via UPI' : 'Proceed to Pay via UPI',
                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
                       ),
                     ),

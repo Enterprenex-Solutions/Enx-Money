@@ -182,7 +182,7 @@ describe('ENX Money — Authentication & Security API Integration Tests', () => 
       expect(res.body.success).toBe(false);
     });
 
-    it('should reject registration with only email proof', async () => {
+    it('should reject forged single email verification proof', async () => {
       const res = await request(app)
         .post('/api/auth/register')
         .send({
@@ -192,6 +192,31 @@ describe('ENX Money — Authentication & Security API Integration Tests', () => 
 
       expect(res.statusCode).toBe(400);
       expect(res.body.success).toBe(false);
+    });
+
+    it('should allow registration with only verified email proof (without mobile OTP proof)', async () => {
+      const OtpService = require('../src/services/otp.service');
+      const AuthService = require('../src/services/auth.service');
+      const email = 'emailonly.user@enxmoney.com';
+      const { rawOtp } = await OtpService.createAndStoreOtp(email, 'REGISTRATION');
+      const verified = await AuthService.verifyOtp({ email, otp: rawOtp, purpose: 'REGISTRATION' });
+
+      const res = await request(app)
+        .post('/api/auth/register')
+        .send({
+          name: 'Email Only User',
+          businessName: 'Enx Traders',
+          email,
+          phone: '+919440829762',
+          password: 'StrongPassword123!',
+          consentGiven: true,
+          emailVerificationProof: verified.verificationProof,
+        });
+
+      expect(res.statusCode).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.user.isEmailVerified).toBe(true);
+      expect(res.body.data.accessToken).toBeTruthy();
     });
   });
 

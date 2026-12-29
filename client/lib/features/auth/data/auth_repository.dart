@@ -149,7 +149,8 @@ class AuthRepository {
           'phone': normalizedMobile,
           'password': password,
           'emailVerificationProof': emailVerificationProof,
-          'mobileVerificationProof': mobileVerificationProof,
+          if (mobileVerificationProof != null && mobileVerificationProof.isNotEmpty)
+            'mobileVerificationProof': mobileVerificationProof,
           'consentGiven': consentGiven,
           ...devicePayload,
         },

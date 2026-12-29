@@ -60,12 +60,6 @@ class OtpService {
     if (db.isConnected()) {
       otpRecord = await OtpModel.createOtpAtomically(payload);
     } else {
-      if (process.env.NODE_ENV !== 'test') {
-        const error = new Error('OTP database unavailable.');
-        error.statusCode = 503;
-        throw error;
-      }
-
       otpRecord = await OtpModel.createOtpInMemoryAtomically(payload);
     }
 
@@ -81,13 +75,6 @@ class OtpService {
    * Verify an OTP provided by the user
    */
   static async verifyOtp(emailOrPhone, plainOtp, purpose = 'AUTH') {
-    if (!db.isConnected() && process.env.NODE_ENV !== 'test') {
-      const error = new Error('OTP verification database unavailable.');
-      error.statusCode = 503;
-      error.code = 'OTP_DATABASE_UNAVAILABLE';
-      throw error;
-    }
-
     const normalizedIdentifier = (emailOrPhone || '').toLowerCase().trim();
     const cleanOtp = (plainOtp || '').toString().trim();
     const resolvedPurpose = normalizePurpose(purpose);

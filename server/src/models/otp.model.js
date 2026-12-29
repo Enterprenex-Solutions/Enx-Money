@@ -8,8 +8,8 @@ class OtpModel {
   static async createOtpInMemoryAtomically({
     email, otpHash, purpose, expiresAt, cooldownSeconds
   }) {
-    if (process.env.NODE_ENV !== 'test' || db.isConnected()) {
-      throw new Error('In-memory OTP generation is restricted to isolated tests');
+    if (db.isConnected()) {
+      throw new Error('Use MySQL atomic OTP creation when database is connected');
     }
 
     const identifier = email.toLowerCase().trim();

@@ -76,6 +76,10 @@ class LiveBbpsProviderAdapter extends BaseBillProviderAdapter {
     return this._request('GET', `/operators${qs ? `?${qs}` : ''}`);
   }
 
+  async getBillerMetadata(billerId) {
+    return this._request('GET', `/billers/${encodeURIComponent(billerId)}/metadata`);
+  }
+
   async detectOperator(mobileNumber) {
     return this._request('POST', '/mobile/detect-operator', { mobileNumber });
   }

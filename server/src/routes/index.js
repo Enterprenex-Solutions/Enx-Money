@@ -164,9 +164,12 @@ router.use(['/bbps', '/v1/bbps'], bbpsRoutes);
 // 22. Third-Party Bill Payments & Recharge Integration
 const billPaymentRoutes = require('./billPayment.routes');
 const BillPaymentController = require('../controllers/billPayment.controller');
+const { authenticateToken } = require('../middleware/auth.middleware');
 const { apiRateLimiter } = require('../middleware/rateLimiter.middleware');
 router.use(['/bill-payments', '/v1/bill-payments'], billPaymentRoutes);
+router.get(['/recharge/operators', '/v1/recharge/operators'], apiRateLimiter, BillPaymentController.getRechargeOperators);
 router.get(['/recharge/plans', '/v1/recharge/plans'], apiRateLimiter, BillPaymentController.getRechargePlans);
+router.post(['/recharge/validate', '/v1/recharge/validate'], authenticateToken, apiRateLimiter, BillPaymentController.validateAccount);
 
 module.exports = router;
 

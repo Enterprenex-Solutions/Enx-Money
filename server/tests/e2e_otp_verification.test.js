@@ -133,4 +133,47 @@ describe('E2E OTP Verification & Security Suite', () => {
       code: 'EXPIRED',
     });
   });
+
+  test('7. OTP create & verify succeed in production/development in-memory resilience mode without MySQL', async () => {
+    const prevEnv = process.env.NODE_ENV;
+    const resEmail = `resilience_${runId}@example.test`;
+    try {
+      process.env.NODE_ENV = 'production';
+      const { rawOtp } = await OtpService.createAndStoreOtp(resEmail, 'AUTH');
+      expect(rawOtp).toMatch(/^\d{6}$/);
+
+      const verified = await OtpService.verifyOtp(resEmail, rawOtp, 'AUTH');
+      expect(verified.success).toBe(true);
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+    }
+  });
+
+  test('8. AUTH OTP login works cleanly in resilience mode via verified email and token verification', async () => {
+    const loginEmail = `otplogin_${runId}@example.test`;
+    const { user } = await createVerifiedTestUser({
+      name: 'OTP Signin User',
+      email: loginEmail,
+      phone: '+919440829762',
+      password: 'SecurePassword123!',
+    });
+
+    const prevEnv = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = 'production';
+      const { rawOtp } = await OtpService.createAndStoreOtp(loginEmail, 'AUTH');
+      const authRes = await AuthService.verifyOtp({
+        email: loginEmail,
+        otp: rawOtp,
+        purpose: 'AUTH',
+      });
+      expect(authRes.accessToken).toBeTruthy();
+      expect(authRes.user.id).toBe(user.id);
+
+      const decoded = await TokenService.verifyAccessToken(authRes.accessToken);
+      expect(decoded.sub).toBe(user.id);
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+    }
+  });
 });

@@ -225,10 +225,14 @@ class BillPaymentModel {
       maskedAccountRef,
       accountHash,
       rawAccountRef: String(accountReference || '').trim(),
+      customerName: customerParams.customerName || null,
       customerParams: { ...customerParams },
       amountPaise: amount,
       convenienceFeePaise: 0,
-      providerCommissionPaise: calculateProviderCommissionPaise(category, amount),
+      providerChargesPaise: 0,
+      providerCommissionPaise: providerMode === 'LIVE' ? 0 : calculateProviderCommissionPaise(category, amount),
+      netEarningsPaise: providerMode === 'LIVE' ? 0 : calculateProviderCommissionPaise(category, amount),
+      refundAdjustmentPaise: 0,
       currency,
       paymentMethod,
       gatewayOrderId,
@@ -237,6 +241,7 @@ class BillPaymentModel {
       providerTxRef: null,
       providerResponseRef: null,
       status: gatewayOrderId ? 'PAYMENT_PENDING' : 'INITIATED',
+      settlementStatus: 'NOT_STARTED',
       refundStatus: null,
       refundRef: null,
       failureReason: null,
@@ -320,6 +325,12 @@ class BillPaymentModel {
 
     const previousStatus = tx.status;
     tx.status = nextStatus;
+    if (nextStatus === 'SUCCESS') tx.settlementStatus = 'SETTLED';
+    else if (nextStatus === 'PROCESSING' || nextStatus === 'PAYMENT_SUCCESS') tx.settlementStatus = 'PENDING';
+    else if (nextStatus === 'REFUNDED') {
+      tx.settlementStatus = 'FAILED_REFUNDED';
+      tx.refundAdjustmentPaise = tx.amountPaise;
+    } else if (nextStatus === 'FAILED') tx.settlementStatus = 'FAILED';
     Object.assign(tx, updates);
     tx.updatedAt = new Date().toISOString();
 
@@ -430,6 +441,7 @@ class BillPaymentModel {
       category: tx.category,
       billerId: tx.billerId,
       billerName: tx.billerName,
+      customerName: tx.customerName || null,
       maskedAccountRef: tx.maskedAccountRef,
       amountPaise: tx.amountPaise,
       amountRupees: Number((tx.amountPaise / 100).toFixed(2)),
@@ -441,6 +453,7 @@ class BillPaymentModel {
       providerResponseRef: tx.providerResponseRef,
       convenienceFeePaise: tx.convenienceFeePaise || 0,
       status: tx.status,
+      settlementStatus: tx.settlementStatus || tx.status,
       refundStatus: tx.refundStatus,
       refundRef: tx.refundRef,
       paidAt: tx.paidAt,

@@ -25,8 +25,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // Sign In Form
-  const [identifier, setIdentifier] = useState('demo@enxmoney.com');
-  const [password, setPassword] = useState('Password@123');
+  const [signinMethod, setSigninMethod] = useState<'password' | 'otp'>('password');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [isLoginOtpFlow, setIsLoginOtpFlow] = useState(false);
 
   // Sign Up Form
   const [name, setName] = useState('');
@@ -52,9 +54,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setSuccessMsg(null);
     setLoading(true);
 
     try {
+      if (signinMethod === 'otp') {
+        if (!identifier.trim()) {
+          setError('Please enter your registered email address or mobile number.');
+          return;
+        }
+        const otpRes = await sendOtp(identifier.trim(), 'AUTH');
+        if (otpRes.success) {
+          setOtpTarget(identifier.trim());
+          setIsLoginOtpFlow(true);
+          setIsResetFlow(false);
+          setOtpCode('');
+          setSuccessMsg(otpRes.message || 'OTP sent to your registered email.');
+          setMode('otp');
+        } else {
+          setError(otpRes.message || 'Unable to send OTP.');
+        }
+        return;
+      }
+
       const res = await login(identifier, password);
       if (res.success) {
         setSuccessMsg('Signed in successfully! Opening dashboard...');
@@ -97,8 +119,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       };
       setPendingSignupPayload(payload);
       setOtpTarget(signupEmail);
+      setIsLoginOtpFlow(false);
 
-      const otpRes = await sendOtp(signupEmail);
+      const otpRes = await sendOtp(signupEmail, 'REGISTRATION');
+      if (!otpRes.success) {
+        setError(otpRes.message || 'Failed to send verification code.');
+        return;
+      }
       setSuccessMsg(otpRes.message || 'Verification code sent to ' + signupEmail);
       setMode('otp');
     } catch (err: any) {
@@ -127,14 +154,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           setSuccessMsg('Verification code confirmed! Now create your new password.');
           setMode('reset');
         } else {
-          setError(verifyRes.message || 'Invalid verification code. Try 123456 or request a new code.');
+          setError(verifyRes.message || 'Invalid verification code.');
+        }
+      } else if (isLoginOtpFlow) {
+        // LOGIN WITH OTP FLOW
+        const verifyRes = await verifyOtp(otpTarget, otpCode, 'AUTH');
+        if (verifyRes.success) {
+          setSuccessMsg('Signed in with OTP! Opening dashboard...');
+          setIsLoginOtpFlow(false);
+          setTimeout(() => {
+            onClose();
+            onSuccess?.();
+          }, 600);
+        } else {
+          setError(verifyRes.message || 'Invalid OTP code.');
         }
       } else {
-        // REGISTRATION FLOW
-        const verifyRes = await verifyOtp(otpTarget, otpCode);
+        // EMAIL-ONLY REGISTRATION FLOW (no mobile OTP gate)
+        const verifyRes = await verifyOtp(otpTarget, otpCode, 'REGISTRATION');
         if (verifyRes.success) {
           if (pendingSignupPayload) {
-            const regRes = await register(pendingSignupPayload);
+            const regRes = await register({
+              ...pendingSignupPayload,
+              emailVerificationProof: verifyRes.verificationProof,
+              consentGiven: true,
+            });
             if (regRes.success) {
               setSuccessMsg('Account verified & created successfully!');
               setTimeout(() => {
@@ -152,7 +196,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             }, 800);
           }
         } else {
-          setError('Invalid OTP code. Try 123456 or request a new code.');
+          setError(verifyRes.message || 'Invalid OTP code.');
         }
       }
     } catch (err: any) {
@@ -337,6 +381,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {/* 1. SIGN IN MODE */}
           {mode === 'signin' && (
             <form onSubmit={handleSignIn} className="space-y-4">
+              {/* Password vs Login with OTP Switch */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSigninMethod('password');
+                    setError(null);
+                  }}
+                  className={`py-2 rounded-lg text-xs font-bold transition-all ${
+                    signinMethod === 'password' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Password
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSigninMethod('otp');
+                    setError(null);
+                  }}
+                  className={`py-2 rounded-lg text-xs font-bold transition-all ${
+                    signinMethod === 'otp' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Login with OTP
+                </button>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Email Address or Mobile Number
@@ -354,36 +426,42 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Password
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetEmail(identifier || '');
-                      setIsResetFlow(true);
-                      setMode('forgot');
-                      setError(null);
-                    }}
-                    className="text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
-                  >
-                    Forgot password?
-                  </button>
+              {signinMethod === 'password' ? (
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetEmail(identifier || '');
+                        setIsResetFlow(true);
+                        setMode('forgot');
+                        setError(null);
+                      }}
+                      className="text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 absolute left-3.5 top-3.5 text-slate-400" />
+                    <input
+                      type="password"
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+                    />
+                  </div>
                 </div>
-                <div className="relative">
-                  <Lock className="w-4 h-4 absolute left-3.5 top-3.5 text-slate-400" />
-                  <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
-                  />
+              ) : (
+                <div className="rounded-xl bg-blue-50/60 border border-blue-100 px-3.5 py-2.5 text-xs text-slate-600">
+                  We will send a 6-digit login OTP to your registered email address (works even when entering your mobile number).
                 </div>
-              </div>
+              )}
 
               <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -404,7 +482,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                 ) : (
                   <>
-                    <span>Sign In to Dashboard</span>
+                    <span>{signinMethod === 'otp' ? 'Send Login OTP' : 'Sign In to Dashboard'}</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}

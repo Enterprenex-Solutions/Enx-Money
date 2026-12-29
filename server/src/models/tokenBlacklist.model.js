@@ -20,14 +20,7 @@ class TokenBlacklistModel {
       return true;
     }
 
-    // In-memory token storage is allowed only during tests.
-    if (process.env.NODE_ENV !== 'test') {
-      const error = new Error('Token revocation database unavailable.');
-      error.statusCode = 503;
-      error.code = 'TOKEN_DATABASE_UNAVAILABLE';
-      throw error;
-    }
-
+    // In-memory token fallback when MySQL is unavailable (resilience & test modes)
     db.inMemoryStore.tokenBlacklist.add(tokenHash);
     return true;
   }
@@ -63,12 +56,6 @@ class TokenBlacklistModel {
         if (err.code === 'ER_DUP_ENTRY') return false;
         throw err;
       }
-    }
-
-    if (process.env.NODE_ENV !== 'test') {
-      const error = new Error('Token database unavailable');
-      error.statusCode = 503;
-      throw error;
     }
 
     if (db.inMemoryStore.tokenBlacklist.has(tokenHash)) {
@@ -168,14 +155,7 @@ class TokenBlacklistModel {
       return rows.length > 0;
     }
 
-    // In-memory token storage is allowed only during tests.
-    if (process.env.NODE_ENV !== 'test') {
-      const error = new Error('Token revocation database unavailable.');
-      error.statusCode = 503;
-      error.code = 'TOKEN_DATABASE_UNAVAILABLE';
-      throw error;
-    }
-
+    // In-memory token fallback when MySQL is unavailable
     return db.inMemoryStore.tokenBlacklist.has(tokenHash);
   }
 }

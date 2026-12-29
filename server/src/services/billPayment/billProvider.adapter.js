@@ -47,6 +47,8 @@ function calculateProviderCommissionPaise(category, amountPaise) {
 
 const TRANSACTION_STATUSES = [
   'INITIATED',
+  'VALIDATION_PENDING',
+  'CUSTOMER_VERIFIED',
   'PAYMENT_PENDING',
   'PAYMENT_SUCCESS',
   'PROCESSING',
@@ -92,6 +94,10 @@ class BaseBillProviderAdapter {
 
   async getOperators(_filters = {}) {
     throw new Error('getOperators not implemented');
+  }
+
+  async getBillerMetadata(_billerId) {
+    throw new Error('getBillerMetadata not implemented');
   }
 
   async detectOperator(_mobileNumber) {

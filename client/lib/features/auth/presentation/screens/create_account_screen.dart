@@ -35,14 +35,10 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   bool _agreedToTerms = false;
 
   bool _isEmailVerified = false;
-  bool _isMobileVerified = false;
 
   String? _emailVerificationProof;
-  String? _mobileVerificationProof;
   String? _verifiedEmail;
-  String? _verifiedMobile;
   bool _isSendingEmailOtp = false;
-  bool _isSendingMobileOtp = false;
 
   String? _nameError;
   String? _businessNameError;
@@ -61,7 +57,6 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     super.initState();
     _passwordController.addListener(_onPasswordChanged);
     _emailController.addListener(_onEmailChanged);
-    _mobileController.addListener(_onMobileChanged);
   }
 
   void _onEmailChanged() {
@@ -72,18 +67,6 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         _isEmailVerified = false;
         _emailVerificationProof = null;
         _verifiedEmail = null;
-      });
-    }
-  }
-
-  void _onMobileChanged() {
-    final currentMobile = _mobileController.text.trim();
-
-    if (_verifiedMobile != null && currentMobile != _verifiedMobile) {
-      setState(() {
-        _isMobileVerified = false;
-        _mobileVerificationProof = null;
-        _verifiedMobile = null;
       });
     }
   }
@@ -102,7 +85,6 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   void dispose() {
     _passwordController.removeListener(_onPasswordChanged);
     _emailController.removeListener(_onEmailChanged);
-    _mobileController.removeListener(_onMobileChanged);
     _nameController.dispose();
     _businessNameController.dispose();
     _emailController.dispose();
@@ -203,9 +185,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   void _onContinue() async {
     if (_isLoading || _isSendingEmailOtp || !_validate()) return;
 
-    // if email not verified send the code, then finish registration
     if (!_isEmailVerified || _emailVerificationProof == null) {
-      await _verifyEmailInline(registerAfter: true);
+    await _verifyEmailInline(registerAfter: true);
       return;
     }
 
@@ -224,7 +205,6 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         password: _passwordController.text,
         consentGiven: _agreedToTerms,
         emailVerificationProof: _emailVerificationProof,
-        mobileVerificationProof: _mobileVerificationProof,
       );
 
       ProfileRepository().syncFromUser(user);
@@ -250,11 +230,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
             .replaceAll('ApiException: ', '');
 
         _isEmailVerified = false;
-        _isMobileVerified = false;
         _emailVerificationProof = null;
-        _mobileVerificationProof = null;
         _verifiedEmail = null;
-        _verifiedMobile = null;
       });
     } finally {
       if (mounted) {
@@ -306,40 +283,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     }
   }
 
-  Future<void> _verifyMobileInline() async {
-    final mobile = _mobileController.text.trim();
-    if (mobile.isEmpty || mobile.length < 10) {
-      setState(() => _mobileError = 'Please enter a valid 10-digit mobile number first');
-      return;
-    }
-    setState(() {
-      _isSendingMobileOtp = true;
-      _mobileError = null;
-    });
-
-    try {
-      await _authRepo.checkAccountAvailability(phone: mobile);
-      await _authRepo.sendOtp(
-        null,
-        phone: mobile,
-        purpose: 'REGISTRATION',
-      );
-      if (!mounted) return;
-      setState(() => _isSendingMobileOtp = false);
-      _showInlineOtpDialog(
-        identifier: mobile,
-        isEmail: false,
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isSendingMobileOtp = false;
-        _mobileError = e.toString().replaceAll('Exception: ', '').replaceAll('ApiException: ', '');
-      });
-    }
-  }
-
-    void _showInlineOtpDialog({ required String identifier, required bool isEmail, bool registerAfter = false, }) {
+  void _showInlineOtpDialog({required String identifier, required bool isEmail, bool registerAfter = false}) {
     final otpController = TextEditingController();
     String? modalError;
     bool isVerifying = false;
@@ -446,10 +390,6 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                               _isEmailVerified = true;
                               _emailVerificationProof = proof;
                               _verifiedEmail = requestedIdentifier;
-                            } else {
-                              _isMobileVerified = true;
-                              _mobileVerificationProof = proof;
-                              _verifiedMobile = requestedIdentifier;
                             }
                           });
                           if (registerAfter) {
@@ -693,62 +633,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                       controller: _mobileController,
                       keyboardType: TextInputType.phone,
                       prefixIcon: Icon(Icons.phone_outlined, color: AppColors.textSecondary, size: 20),
-                      suffixIcon: Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: _isSendingMobileOtp
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: Padding(
-                                  padding: EdgeInsets.all(4),
-                                  child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.brandBlue),
-                                ),
-                              )
-                            : _isMobileVerified
-                                ? Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.primaryGreen.withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.check_circle, size: 14, color: AppColors.primaryGreen),
-                                        SizedBox(width: 4),
-                                        Text(
-                                          'Verified',
-                                          style: TextStyle(
-                                            color: AppColors.primaryGreen,
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  )
-                                : TextButton(
-                                    style: TextButton.styleFrom(
-                                      backgroundColor: AppColors.brandBlue.withValues(alpha: 0.12),
-                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                                      minimumSize: Size.zero,
-                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                    ),
-                                    onPressed: _verifyMobileInline,
-                                    child: const Text(
-                                      'Verify',
-                                      style: TextStyle(
-                                        color: AppColors.brandBlue,
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                      ),
                       errorText: _mobileError,
                       onChanged: (_) {
-                        if (_isMobileVerified) setState(() => _isMobileVerified = false);
                         if (_mobileError != null) setState(() => _mobileError = null);
                       },
                     ),

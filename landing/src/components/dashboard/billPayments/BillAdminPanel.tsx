@@ -81,7 +81,10 @@ export const BillAdminPanel: React.FC = () => {
             ₹{(Number(summary?.netEarningsPaise || 0) / 100).toFixed(2)}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
-            Provider Commission • Customer Fee: ₹0
+            Comm: ₹{(Number(summary?.providerCommissionPaise || 0) / 100).toFixed(2)} • Charges: ₹{(Number(summary?.providerChargesPaise || 0) / 100).toFixed(2)} • Fee: ₹0
+          </div>
+          <div className="text-[10px] text-slate-400 mt-0.5">
+            Refund Adj: ₹{(Number(summary?.refundAdjustmentPaise || 0) / 100).toFixed(2)} ({String(summary?.commissionSource || 'SANDBOX_SIMULATED')})
           </div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">

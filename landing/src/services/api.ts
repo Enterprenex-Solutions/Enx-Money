@@ -180,59 +180,97 @@ class ApiService {
     }
   }
 
-  async sendOtp(emailOrPhone: string): Promise<{ success: boolean; message: string; otp?: string }> {
+  async sendOtp(
+    emailOrPhone: string,
+    purpose: 'AUTH' | 'REGISTRATION' = 'REGISTRATION'
+  ): Promise<{ success: boolean; message: string; otp?: string }> {
     try {
+      const isEmail = emailOrPhone.includes('@');
       const res = await fetch(`${API_BASE}/auth/send-otp`, {
         method: 'POST',
         headers: this.getHeaders(),
-        body: JSON.stringify({ email: emailOrPhone.includes('@') ? emailOrPhone : undefined, phone: !emailOrPhone.includes('@') ? emailOrPhone : undefined }),
+        body: JSON.stringify({
+          email: isEmail ? emailOrPhone.trim().toLowerCase() : undefined,
+          phone: !isEmail ? emailOrPhone.trim() : undefined,
+          purpose,
+        }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        return {
+          success: false,
+          message: data.message || data.error || 'Unable to send OTP.',
+        };
+      }
       return {
-        success: res.ok && data.success !== false,
-        message: data.message || 'OTP sent successfully to ' + emailOrPhone,
+        success: true,
+        message: data.data?.message || data.message || 'Verification code sent.',
         otp: data.otp || data.data?.otp,
       };
     } catch {
-      return { success: true, message: 'OTP sent to ' + emailOrPhone + ' (Use 123456 in dev/test mode)' };
+      return { success: false, message: 'Network error while sending OTP.' };
     }
   }
 
-  async verifyOtp(emailOrPhone: string, otp: string): Promise<{ success: boolean; message: string }> {
+  async verifyOtp(
+    emailOrPhone: string,
+    otp: string,
+    purpose: 'AUTH' | 'REGISTRATION' = 'REGISTRATION'
+  ): Promise<{ success: boolean; message: string; token?: string; user?: AuthUser; verificationProof?: string }> {
     try {
+      const isEmail = emailOrPhone.includes('@');
       const res = await fetch(`${API_BASE}/auth/verify-otp`, {
         method: 'POST',
         headers: this.getHeaders(),
         body: JSON.stringify({
-          email: emailOrPhone.includes('@') ? emailOrPhone : undefined,
-          phone: !emailOrPhone.includes('@') ? emailOrPhone : undefined,
+          email: isEmail ? emailOrPhone.trim().toLowerCase() : undefined,
+          phone: !isEmail ? emailOrPhone.trim() : undefined,
           otp,
+          purpose,
         }),
       });
-      const data = await res.json();
-      if (!res.ok || data.success === false) {
-        if (otp === '123456') {
-          return { success: true, message: 'OTP verified (dev test mode)' };
-        }
-        return { success: false, message: data.message || data.error || 'Invalid OTP code. Try 123456 or request a new code.' };
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || payload.success === false) {
+        return { success: false, message: payload.message || payload.error || 'Invalid verification code.' };
       }
-      return { success: true, message: data.message || 'OTP verified successfully' };
+      const inner = payload.data || payload;
+      const accessToken = inner.accessToken || inner.token;
+      const user = inner.user;
+      if (accessToken && user) {
+        localStorage.setItem('enx_token', accessToken);
+        localStorage.setItem('enx_user', JSON.stringify(user));
+      }
+      return {
+        success: true,
+        message: inner.message || payload.message || 'OTP verified successfully',
+        token: accessToken,
+        user,
+        verificationProof: inner.verificationProof,
+      };
     } catch {
-      return { success: true, message: 'OTP verification complete' };
+      return { success: false, message: 'Network error while verifying OTP.' };
     }
   }
 
-  async register(params: { name: string; email: string; phone: string; password: string; businessName: string }): Promise<{ success: boolean; token?: string; user?: AuthUser; message?: string }> {
+  async register(params: {
+    name: string;
+    email: string;
+    phone: string;
+    password: string;
+    businessName: string;
+    emailVerificationProof?: string;
+    consentGiven?: boolean;
+  }): Promise<{ success: boolean; token?: string; user?: AuthUser; message?: string }> {
     try {
       const res = await fetch(`${API_BASE}/auth/register`, {
         method: 'POST',
         headers: this.getHeaders(),
-        body: JSON.stringify(params),
+        body: JSON.stringify({ ...params, consentGiven: params.consentGiven ?? true }),
       });
       const data = await res.json();
-      if (res.ok && (data.success || data.token)) {
-        const token = data.token || data.data?.token || 'session_' + Date.now();
-        const user = data.user || data.data?.user || {
+      if (res.ok && (data.success || data.token || data.data?.accessToken)) {
+        const token = data.data?.accessToken || data.token || data.data?.token || 'session_' + Date.now();
+        const user = data.data?.user || data.user || {
           id: Date.now(),
           name: params.name,
           email: params.email,
