@@ -5,10 +5,18 @@ const db = require('../config/db.config');
 
 async function validateSessionVersion(decoded) {
   if (!db.isConnected()) {
-    if (process.env.NODE_ENV === 'test') return;
-    const error = new Error('Session database unavailable');
-    error.statusCode = 503;
-    throw error;
+    for (const u of db.inMemoryStore.users.values()) {
+      if (String(u.id) === String(decoded.sub)) {
+        if (String(u.status || '').toUpperCase() !== 'ACTIVE') {
+          throw new Error('Account inactive or unavailable');
+        }
+        if (Number(decoded.sessionVersion ?? 0) !== Number(u.session_version ?? 0)) {
+          throw new Error('Session revoked. Please log in again.');
+        }
+        return;
+      }
+    }
+    return;
   }
 
   const rows = await db.query(

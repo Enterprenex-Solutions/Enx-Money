@@ -397,12 +397,6 @@ class UserModel {
       return rows[0] || null;
     }
 
-    if (process.env.NODE_ENV !== 'test') {
-      const error = new Error('Verification database unavailable');
-      error.statusCode = 503;
-      throw error;
-    }
-
     const matches = [...db.inMemoryStore.users.values()].filter(
       user => user.phone === phone &&
         Boolean(user.is_mobile_verified) &&
@@ -441,12 +435,6 @@ class UserModel {
       return updated;
     }
 
-    if (process.env.NODE_ENV !== 'test') {
-      const error = new Error('Verification database unavailable');
-      error.statusCode = 503;
-      throw error;
-    }
-
     for (const [email, user] of db.inMemoryStore.users.entries()) {
       if (
         String(user.id) === String(id) &&
@@ -457,6 +445,7 @@ class UserModel {
         user.isMobileVerified = true;
         user.updated_at = now;
         db.inMemoryStore.users.set(email, user);
+        if (typeof db.saveResilienceStore === 'function') db.saveResilienceStore();
         return user;
       }
     }

@@ -143,7 +143,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
         );
       } else if (widget.isRegistration) {
         throw Exception(
-          'Please return to Create Account and verify both email and mobile.',
+          'Please return to Create Account and verify your email address.',
         );
       } else if (widget.isMpinRecovery) {
         final verifiedUser = await _authRepo.verifyOtp(

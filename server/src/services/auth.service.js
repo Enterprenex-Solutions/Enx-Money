@@ -164,11 +164,31 @@ class AuthService {
     // 2. Generate and store new hashed OTP
     const { otpId, rawOtp, expiryMinutes } = await OtpService.createAndStoreOtp(identifier, purpose);
 
-    // 3. Await provider responses before reporting success
+    // 3. Dispatch OTP (if AUTH via mobile number and no SMS provider is configured, fall back to the verified email on that account)
+    let fallbackEmail = null;
+    if (
+      formattedPhone &&
+      purpose === 'AUTH' &&
+      !SmsService.isSmsConfigured() &&
+      process.env.NODE_ENV !== 'test'
+    ) {
+      const matchedUser = await UserModel.findByPhone(formattedPhone);
+      if (matchedUser && matchedUser.email && (matchedUser.is_email_verified || matchedUser.isEmailVerified) && String(matchedUser.status).toUpperCase() === 'ACTIVE') {
+        fallbackEmail = matchedUser.email.toLowerCase().trim();
+      } else {
+        await OtpModel.markAsUsed(otpId);
+        const error = new Error('No active verified account found for this mobile number. Please sign in with your registered email address.');
+        error.statusCode = 403;
+        error.code = 'ACCOUNT_NOT_REGISTERED';
+        throw error;
+      }
+    }
+
+    const emailTarget = normalizedEmail || fallbackEmail;
     const [emailDispatched, smsDispatched] = await Promise.all([
-      normalizedEmail
+      emailTarget
         ? Promise.resolve().then(() => EmailService.sendOtpEmail({
-            email: normalizedEmail,
+            email: emailTarget,
             otp: rawOtp,
             expiryMinutes,
             purpose,
@@ -176,7 +196,7 @@ class AuthService {
             .catch(() => false)
         : Promise.resolve(false),
 
-      formattedPhone
+      (formattedPhone && !fallbackEmail)
         ? Promise.resolve().then(() => SmsService.sendOtpSms({
             phone: formattedPhone,
             otp: rawOtp,
@@ -196,7 +216,9 @@ class AuthService {
     }
 
     let successMessage = 'Verification code generated.';
-    if (emailDispatched && smsDispatched) {
+    if (fallbackEmail && emailDispatched) {
+      successMessage = 'Verification code sent to your registered email address.';
+    } else if (emailDispatched && smsDispatched) {
       successMessage = 'Verification code sent to your email and mobile.';
     } else if (emailDispatched) {
       successMessage = 'Verification code sent to your email.';
@@ -212,6 +234,7 @@ class AuthService {
       message: successMessage,
       emailDispatched,
       smsDispatched,
+      deliveryChannel: fallbackEmail ? 'email_fallback' : (normalizedEmail ? 'email' : 'sms'),
       expiryMinutes,
       cooldownSeconds: config.OTP.RESEND_COOLDOWN_SECONDS,
     };
@@ -414,9 +437,20 @@ class AuthService {
     }
 
     // AUTH OTP is exclusively for existing accounts.
-    let user = normalizedEmail
-      ? await UserModel.findByEmail(normalizedEmail)
-      : await UserModel.findByVerifiedPhone(formattedPhone);
+    // When SMS gateway is unconfigured and AUTH OTP was sent to the account's verified email,
+    // allow phone lookup matching an active email-verified user; otherwise require verified phone.
+    let user = null;
+    if (normalizedEmail) {
+      user = await UserModel.findByEmail(normalizedEmail);
+    } else {
+      user = await UserModel.findByVerifiedPhone(formattedPhone);
+      if (!user && !SmsService.isSmsConfigured() && process.env.NODE_ENV !== 'test') {
+        const phoneMatched = await UserModel.findByPhone(formattedPhone);
+        if (phoneMatched && (phoneMatched.is_email_verified || phoneMatched.isEmailVerified)) {
+          user = phoneMatched;
+        }
+      }
+    }
 
     if (!user) {
       const error = new Error('No eligible registered account found.');
