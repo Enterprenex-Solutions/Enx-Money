@@ -286,6 +286,13 @@ class OtpModel {
     return true;
   }
 
+  static async deleteOtp(id) {
+    if (db.isConnected()) {
+      await db.query('DELETE FROM otps WHERE id = ?', [id]);
+    }
+    db.inMemoryStore.otps.delete(id);
+  }
+
   static async markAsUsed(id) {
     if (db.isConnected()) {
       await db.query('UPDATE otps SET is_used = TRUE WHERE id = ?', [id]);

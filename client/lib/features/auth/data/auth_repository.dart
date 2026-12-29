@@ -509,6 +509,16 @@ class AuthRepository {
     }
   }
 
+  /// Send a code to the user mobile number
+  Future<void> sendMobileVerificationCode() async {
+    await _apiClient.post(ApiConfig.mobileSendCode, body: {});
+  }
+
+  /// Verify the user's own mobile number
+  Future<void> confirmMobileVerification(String otp) async {
+    await _apiClient.post(ApiConfig.mobileVerify, body: {'otp': otp.trim()});
+  }
+
   /// Logout user and clear all session data
   Future<void> logout() async {
     try {

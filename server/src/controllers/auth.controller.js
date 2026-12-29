@@ -408,6 +408,26 @@ class AuthController {
   /**
    * POST /api/auth/kyc or /api/auth/kyc/verify (Tokenized Reference KYC flow)
    */
+
+  static async sendMobileVerification(req, res, next) {
+    try {
+      const { message, ...data } = await AuthService.sendMobileVerification(req.user.id);
+      return successResponse(res, { statusCode: 200, message, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async confirmMobileVerification(req, res, next) {
+    try {
+      const { message, ...data } =
+        await AuthService.confirmMobileVerification(req.user.id, req.body?.otp);
+      return successResponse(res, { statusCode: 200, message, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async submitKyc(req, res, next) {
     try {
       const { documentType, documentReference, panNumber } = req.body;

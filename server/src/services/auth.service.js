@@ -187,7 +187,7 @@ class AuthService {
     ]);
 
     if (!emailDispatched && !smsDispatched) {
-      await OtpModel.markAsUsed(otpId);
+      await OtpModel.deleteOtp(otpId);
 
       const error = new Error('Verification code could not be sent. Please try again later.');
       error.statusCode = 503;
@@ -240,30 +240,31 @@ class AuthService {
     const normalizedEmail = email ? email.toLowerCase().trim() : '';
     const normalizedPhone = phone ? SmsService.formatToE164(phone) : null;
 
-    // Require independent proof of ownership for both identifiers.
+    // Email must be verified. Mobile verification is optional.
     if (
       !normalizedEmail ||
       !SmsService.isValidE164(normalizedPhone) ||
-      !emailVerificationProof ||
-      !mobileVerificationProof
+      !emailVerificationProof
     ) {
-      const error = new Error('Email and mobile verification are required.');
+      const error = new Error('Email verification is required.');
       error.statusCode = 400;
       error.code = 'VERIFICATION_REQUIRED';
       throw error;
     }
 
     let emailProof;
-    let mobileProof;
+    let mobileProof = null;
 
     try {
       emailProof = TokenService.verifyRegistrationProof(
         emailVerificationProof, normalizedEmail, 'email'
       );
 
-      mobileProof = TokenService.verifyRegistrationProof(
-        mobileVerificationProof, normalizedPhone, 'mobile'
-      );
+      if (mobileVerificationProof) {
+        mobileProof = TokenService.verifyRegistrationProof(
+          mobileVerificationProof, normalizedPhone, 'mobile'
+        );
+      }
     } catch (_) {
       const error = new Error('Invalid or expired registration verification proof.');
       error.statusCode = 400;
@@ -278,6 +279,8 @@ class AuthService {
       throw error;
     }
 
+    // Stop email or mobile already taken.
+    await this.checkRegistered({ email: normalizedEmail, phone: normalizedPhone });
     const passwordHash = await bcrypt.hash(password, 10);
 
     const user = await UserModel.createVerifiedAccount({
@@ -313,7 +316,7 @@ class AuthService {
         phone: user.phone,
         status: user.status,
         isEmailVerified: true,
-        isMobileVerified: true,
+        isMobileVerified: Boolean(user.is_mobile_verified),
         kycTier: 'NOT VERIFIED',
         kycStatus: 'NOT VERIFIED',
       },
@@ -1056,6 +1059,95 @@ class AuthService {
       isAdult: user.isAdult !== undefined ? Boolean(user.isAdult) : true,
       lastLoginAt: user.last_login_at,
     };
+  }
+
+  /**
+   * Load the signed-in user for mobile verification
+   */
+  static async _getMobileVerificationUser(userId) {
+    const user = await UserModel.findById(userId);
+    if (!user || String(user.status).toUpperCase() !== 'ACTIVE') {
+      const error = new Error('Active account not found.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    if (!SmsService.isValidE164(user.phone)) {
+      const error = new Error('Add valid mobile number first.');
+      error.statusCode = 400;
+      error.code = 'INVALID_PHONE_NUMBER';
+      throw error;
+    }
+
+    if (user.is_mobile_verified) {
+      const error = new Error('This mobile number is already verified.');
+      error.statusCode = 409;
+      error.code = 'MOBILE_ALREADY_VERIFIED';
+      throw error;
+    }
+
+    if (await UserModel.findByVerifiedPhone(user.phone)) {
+      const error = new Error('This mobile number is verified on another account.');
+      error.statusCode = 409;
+      error.code = 'MOBILE_IN_USE';
+      throw error;
+    }
+
+    // The code only works for this account and this number.
+    return { user, identifier: `mobile:${user.id}:${user.phone}` };
+  }
+
+  /**
+   * Send a code to the signed-in user's own mobile number
+   */
+  static async sendMobileVerification(userId) {
+    const { user, identifier } = await this._getMobileVerificationUser(userId);
+    const { otpId, rawOtp, expiryMinutes } =
+      await OtpService.createAndStoreOtp(identifier, 'MOBILE_VERIFICATION');
+
+    const result = await SmsService.sendOtpSms({ phone: user.phone, otp: rawOtp, expiryMinutes })
+      .catch(() => null);
+
+    if (result?.success !== true) {
+      await OtpModel.deleteOtp(otpId);
+      const error = new Error('The SMS could not be sent. Please try again later.');
+      error.statusCode = 503;
+      error.code = 'OTP_DELIVERY_FAILED';
+      throw error;
+    }
+
+    return {
+      message: 'Verification code sent to your mobile.',
+      expiryMinutes,
+      cooldownSeconds: config.OTP.RESEND_COOLDOWN_SECONDS,
+    };
+  }
+
+  /**
+   * Check the code and mark the signed-in user's mobile as verified
+   */
+  static async confirmMobileVerification(userId, otp) {
+    const { user, identifier } = await this._getMobileVerificationUser(userId);
+    const verification = await OtpService.verifyOtp(identifier, otp, 'MOBILE_VERIFICATION');
+
+    if (!verification.success) {
+      const error = new Error(verification.message);
+      error.statusCode = 400;
+      error.code = verification.error;
+      throw error;
+    }
+
+    try {
+      await UserModel.setMobileVerified(user.id, user.phone);
+    } catch (err) {
+      if (err.code !== 'ER_DUP_ENTRY') throw err;
+      const error = new Error('This mobile number is verified on another account.');
+      error.statusCode = 409;
+      error.code = 'MOBILE_IN_USE';
+      throw error;
+    }
+
+    return { message: 'Mobile number verified.', isMobileVerified: true };
   }
 
   /**

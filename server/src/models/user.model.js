@@ -100,7 +100,7 @@ class UserModel {
     isAdult = null,
   }) {
     if (!email || !phone || !passwordHash ||
-        !emailProof?.jti || !mobileProof?.jti) {
+        !emailProof?.jti) {
       throw new Error('Missing verified account details');
     }
 
@@ -110,6 +110,7 @@ class UserModel {
       throw error;
     }
 
+    const mobileVerified = Boolean(mobileProof?.jti);
     const id = generateUuid();
     const now = new Date();
     const connection = await db.getPool().getConnection();
@@ -118,7 +119,7 @@ class UserModel {
     try {
       await connection.beginTransaction();
 
-      for (const proof of [emailProof, mobileProof]) {
+      for (const proof of [emailProof, mobileProof].filter(Boolean)) {
         if (!Number.isFinite(proof.exp) ||
             proof.exp * 1000 <= Date.now()) {
           const error = new Error('Registration proof expired.');
@@ -130,7 +131,7 @@ class UserModel {
         try {
           await connection.execute(
             `INSERT INTO registration_proof_usage
-             (proof_id, expires_at) VALUES (?, ?)`,
+            (proof_id, expires_at) VALUES (?, ?)`,
             [proof.jti, new Date(proof.exp * 1000)]
           );
         } catch (err) {
@@ -151,9 +152,9 @@ class UserModel {
             status, is_email_verified, is_mobile_verified,
             created_at, updated_at,
             consent_given, consent_timestamp, is_adult
-          ) VALUES (?, ?, ?, ?, ?, 'ACTIVE', TRUE, TRUE, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, 'ACTIVE', TRUE, ?, ?, ?, ?, ?, ?)`,
           [
-            id, email, name, phone, passwordHash, now, now,
+            id, email, name, phone, passwordHash, mobileVerified, now, now,
             consentGiven === true,
             consentGiven === true ? now : null,
             typeof isAdult === 'boolean' ? isAdult : null
@@ -178,7 +179,7 @@ class UserModel {
         phone,
         status: 'ACTIVE',
         is_email_verified: true,
-        is_mobile_verified: true,
+        is_mobile_verified: mobileVerified,
         created_at: now,
         updated_at: now,
       };

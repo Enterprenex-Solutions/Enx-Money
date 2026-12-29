@@ -11,6 +11,7 @@ import '../../../../core/services/app_lock_service.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../data/profile_repository.dart';
 import '../widgets/profile_modals.dart';
+import '../widgets/verify_mobile_sheet.dart';
 import 'edit_personal_info_screen.dart';
 import 'edit_business_profile_screen.dart';
 import 'security_settings_screen.dart';
@@ -444,6 +445,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const Divider(),
                       _buildInfoRow('Mobile Number', profile.mobileNumber,
                           isVerified: profile.isMobileVerified),
+                      if (!profile.isMobileVerified && profile.mobileNumber.trim().isNotEmpty)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () async {
+                              final verified = await showVerifyMobileSheet(context, profile.mobileNumber);
+                              if (verified) await _repo.loadProfile(fetchFromApi: true);
+                            },
+                            child: const Text('Verify mobile number'),
+                          ),
+                        ),
                       if (profile.dateOfBirth.isNotEmpty) ...[
                         const Divider(),
                         _buildInfoRow('Date of Birth', profile.dateOfBirth),
