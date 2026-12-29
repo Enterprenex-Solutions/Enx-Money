@@ -9,15 +9,7 @@ const FinanceAccountRepository = require('../repositories/financeAccount.reposit
 const FinanceTransactionRepository = require('../repositories/financeTransaction.repository');
 
 function usePersistentTransactionStorage() {
-  if (db.isConnected()) {
-    return true;
-  }
-
-  if (process.env.NODE_ENV !== 'test') {
-    throw new Error('Financial transaction database unavailable');
-  }
-
-  return false;
+  return db.isConnected();
 }
 
 

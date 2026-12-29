@@ -3,11 +3,7 @@ const LocationService = require('../services/location.service');
 const CustomerRepository = require('../repositories/customer.repository');
 
 function usePersistentStorage() {
-  if (db.isConnected()) return true;
-  if (process.env.NODE_ENV !== 'test') {
-    throw new Error('Customer database unavailable');
-  }
-  return false;
+  return db.isConnected();
 }
 const uuidv4 = () => crypto.randomUUID();
 
