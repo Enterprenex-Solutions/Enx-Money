@@ -133,4 +133,19 @@ describe('E2E OTP Verification & Security Suite', () => {
       code: 'EXPIRED',
     });
   });
+
+  test('7. OTP create & verify succeed in production/development in-memory resilience mode without MySQL', async () => {
+    const prevEnv = process.env.NODE_ENV;
+    const resEmail = `resilience_${runId}@example.test`;
+    try {
+      process.env.NODE_ENV = 'production';
+      const { rawOtp } = await OtpService.createAndStoreOtp(resEmail, 'AUTH');
+      expect(rawOtp).toMatch(/^\d{6}$/);
+
+      const verified = await OtpService.verifyOtp(resEmail, rawOtp, 'AUTH');
+      expect(verified.success).toBe(true);
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+    }
+  });
 });
