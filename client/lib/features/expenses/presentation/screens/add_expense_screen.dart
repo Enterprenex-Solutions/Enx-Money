@@ -164,6 +164,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   }
 
   Future<void> _pickDate() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
@@ -172,12 +173,19 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
-            colorScheme: ColorScheme.dark(
-              primary: AppColors.primaryGreen,
-              onPrimary: Colors.white,
-              surface: AppColors.surfaceElevated,
-              onSurface: Colors.white,
-            ),
+            colorScheme: isDark
+                ? const ColorScheme.dark(
+                    primary: AppColors.primaryGreen,
+                    onPrimary: Colors.white,
+                    surface: AppColors.darkSurface,
+                    onSurface: Colors.white,
+                  )
+                : const ColorScheme.light(
+                    primary: AppColors.primaryGreen,
+                    onPrimary: Colors.white,
+                    surface: Colors.white,
+                    onSurface: AppColors.brandText,
+                  ),
           ),
           child: child!,
         );
@@ -344,16 +352,16 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isEditing = widget.initialExpense != null;
 
-    final bgColor = isDark ? AppColors.background : AppColors.brandBackground;
-    final cardBg = isDark ? AppColors.surfaceElevated : Colors.white;
-    final borderColor = isDark ? AppColors.border : AppColors.brandBorder;
-    final textPrimary = isDark ? AppColors.textPrimary : AppColors.brandText;
-    final textSecondary = isDark ? AppColors.textSecondary : AppColors.brandTextSecondary;
+    final bgColor = AppColors.surfaceBackgroundOf(isDark);
+    final cardBg = AppColors.cardContainerOf(isDark);
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.brandBorder;
+    final textPrimary = AppColors.primaryTextOf(isDark);
+    final textSecondary = AppColors.secondaryTextOf(isDark);
 
     return Scaffold(
       backgroundColor: bgColor,
       appBar: AppBar(
-        backgroundColor: isDark ? AppColors.surface : Colors.white,
+        backgroundColor: cardBg,
         elevation: 0,
         title: Text(
           isEditing ? 'Edit Business Expense' : 'Record Business Expense',

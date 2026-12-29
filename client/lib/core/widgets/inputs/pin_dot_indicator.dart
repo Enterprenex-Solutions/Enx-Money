@@ -49,8 +49,8 @@ class PinDotIndicator extends StatelessWidget {
             height: 54,
             decoration: BoxDecoration(
               color: isFilled
-                  ? (isDark ? AppColors.surfaceElevated : const Color(0xFFFFFFFF))
-                  : (isDark ? AppColors.surface : const Color(0xFFF1F5F9)),
+                  ? (isDark ? AppColors.darkSurfaceElevated : const Color(0xFFFFFFFF))
+                  : (isDark ? AppColors.darkSurface : const Color(0xFFF1F5F9)),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: hasError

@@ -112,6 +112,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
       }
     }
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
@@ -120,12 +121,19 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.dark(
-              primary: AppColors.primaryGreen,
-              onPrimary: Colors.white,
-              surface: AppColors.surfaceElevated,
-              onSurface: Colors.white,
-            ),
+            colorScheme: isDark
+                ? const ColorScheme.dark(
+                    primary: AppColors.primaryGreen,
+                    onPrimary: Colors.white,
+                    surface: AppColors.darkSurface,
+                    onSurface: Colors.white,
+                  )
+                : const ColorScheme.light(
+                    primary: AppColors.primaryGreen,
+                    onPrimary: Colors.white,
+                    surface: Colors.white,
+                    onSurface: AppColors.brandText,
+                  ),
           ),
           child: child!,
         );
@@ -912,10 +920,10 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.surfaceElevated : Colors.white,
+                  color: isDark ? AppColors.darkSurface : Colors.white,
                   borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
                   border: Border.all(
-                    color: isDark ? AppColors.border : const Color(0xFFCBD5E1),
+                    color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1),
                   ),
                 ),
                 child: DropdownButtonHideUnderline(
