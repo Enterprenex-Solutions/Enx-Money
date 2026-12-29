@@ -95,30 +95,80 @@ class UserModel {
     name,
     passwordHash,
     emailProof,
-    mobileProof,
+    mobileProof = null,
     consentGiven = false,
     isAdult = null,
   }) {
-    if (!email || !phone || !passwordHash ||
-        !emailProof?.jti || !mobileProof?.jti) {
+    if (!email || !phone || !passwordHash || !emailProof?.jti) {
       throw new Error('Missing verified account details');
     }
 
+    const proofsToConsume = mobileProof?.jti ? [emailProof, mobileProof] : [emailProof];
+    const now = new Date();
+
     if (!db.isConnected()) {
-      const error = new Error('Registration database unavailable');
-      error.statusCode = 503;
-      throw error;
+      db.inMemoryStore.usedRegistrationProofs = db.inMemoryStore.usedRegistrationProofs || new Set();
+      for (const proof of proofsToConsume) {
+        if (!Number.isFinite(proof.exp) || proof.exp * 1000 <= Date.now()) {
+          const error = new Error('Registration proof expired.');
+          error.statusCode = 400;
+          error.code = 'INVALID_VERIFICATION_PROOF';
+          throw error;
+        }
+        if (db.inMemoryStore.usedRegistrationProofs.has(proof.jti)) {
+          const error = new Error('Verification proof already used.');
+          error.statusCode = 409;
+          error.code = 'VERIFICATION_PROOF_USED';
+          throw error;
+        }
+      }
+
+      const normalizedEmail = email.toLowerCase().trim();
+      if (await this.findByEmail(normalizedEmail) || await this.findByPhone(phone)) {
+        const error = new Error('Email or mobile number is already registered.');
+        error.statusCode = 409;
+        error.code = 'ALREADY_REGISTERED';
+        throw error;
+      }
+
+      for (const proof of proofsToConsume) {
+        db.inMemoryStore.usedRegistrationProofs.add(proof.jti);
+      }
+
+      const id = generateUuid();
+      const user = {
+        id,
+        email: normalizedEmail,
+        name,
+        phone,
+        password_hash: passwordHash,
+        passwordHash,
+        role: (process.env.ADMIN_EMAIL && normalizedEmail === process.env.ADMIN_EMAIL.toLowerCase().trim()) ? 'admin' : 'user',
+        status: 'ACTIVE',
+        is_email_verified: true,
+        isEmailVerified: true,
+        is_mobile_verified: Boolean(mobileProof),
+        isMobileVerified: Boolean(mobileProof),
+        consentGiven: consentGiven === true,
+        consentTimestamp: consentGiven === true ? now.toISOString() : null,
+        isAdult: typeof isAdult === 'boolean' ? isAdult : null,
+        kyc_tier: 'NOT VERIFIED',
+        created_at: now,
+        updated_at: now,
+      };
+      db.inMemoryStore.users.set(normalizedEmail, user);
+      if (typeof db.saveResilienceStore === 'function') db.saveResilienceStore();
+      return user;
     }
 
     const id = generateUuid();
-    const now = new Date();
     const connection = await db.getPool().getConnection();
     let reusable = true;
 
     try {
       await connection.beginTransaction();
 
-      for (const proof of [emailProof, mobileProof]) {
+      for (const proof of proofsToConsume) {
         if (!Number.isFinite(proof.exp) ||
             proof.exp * 1000 <= Date.now()) {
           const error = new Error('Registration proof expired.');
@@ -151,9 +201,9 @@ class UserModel {
             status, is_email_verified, is_mobile_verified,
             created_at, updated_at,
             consent_given, consent_timestamp, is_adult
-          ) VALUES (?, ?, ?, ?, ?, 'ACTIVE', TRUE, TRUE, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, 'ACTIVE', TRUE, ?, ?, ?, ?, ?, ?)`,
           [
-            id, email, name, phone, passwordHash, now, now,
+            id, email, name, phone, passwordHash, Boolean(mobileProof), now, now,
             consentGiven === true,
             consentGiven === true ? now : null,
             typeof isAdult === 'boolean' ? isAdult : null
@@ -178,7 +228,7 @@ class UserModel {
         phone,
         status: 'ACTIVE',
         is_email_verified: true,
-        is_mobile_verified: true,
+        is_mobile_verified: Boolean(mobileProof),
         created_at: now,
         updated_at: now,
       };

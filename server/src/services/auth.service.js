@@ -235,35 +235,38 @@ class AuthService {
   static async register({
     name, businessName, email, phone, password,
     consentGiven = false, isAdult = null,
-    emailVerificationProof, mobileVerificationProof,
+    emailVerificationProof, mobileVerificationProof = null,
   }) {
     const normalizedEmail = email ? email.toLowerCase().trim() : '';
     const normalizedPhone = phone ? SmsService.formatToE164(phone) : null;
 
-    // Require independent proof of ownership for both identifiers.
-    if (
-      !normalizedEmail ||
-      !SmsService.isValidE164(normalizedPhone) ||
-      !emailVerificationProof ||
-      !mobileVerificationProof
-    ) {
-      const error = new Error('Email and mobile verification are required.');
+    if (!normalizedEmail || !emailVerificationProof) {
+      const error = new Error('Email verification is required.');
       error.statusCode = 400;
       error.code = 'VERIFICATION_REQUIRED';
       throw error;
     }
 
+    if (!normalizedPhone || !SmsService.isValidE164(normalizedPhone)) {
+      const error = new Error('Valid mobile phone number is required.');
+      error.statusCode = 400;
+      error.code = 'INVALID_PHONE_NUMBER';
+      throw error;
+    }
+
     let emailProof;
-    let mobileProof;
+    let mobileProof = null;
 
     try {
       emailProof = TokenService.verifyRegistrationProof(
         emailVerificationProof, normalizedEmail, 'email'
       );
 
-      mobileProof = TokenService.verifyRegistrationProof(
-        mobileVerificationProof, normalizedPhone, 'mobile'
-      );
+      if (mobileVerificationProof) {
+        mobileProof = TokenService.verifyRegistrationProof(
+          mobileVerificationProof, normalizedPhone, 'mobile'
+        );
+      }
     } catch (_) {
       const error = new Error('Invalid or expired registration verification proof.');
       error.statusCode = 400;
@@ -313,7 +316,7 @@ class AuthService {
         phone: user.phone,
         status: user.status,
         isEmailVerified: true,
-        isMobileVerified: true,
+        isMobileVerified: Boolean(mobileProof),
         kycTier: 'NOT VERIFIED',
         kycStatus: 'NOT VERIFIED',
       },
