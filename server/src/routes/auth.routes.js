@@ -40,6 +40,8 @@ router.get('/user', authenticateToken, AuthController.getMe);
 router.post('/change-password', authenticateToken, AuthController.changePassword);
 router.post('/verify-password', authenticateToken, AuthController.verifyPassword);
 router.post('/logout', authenticateToken, AuthController.logout);
+router.post('/mobile/send-code', authenticateToken, otpRateLimiter, AuthController.sendMobileVerification);
+router.post('/mobile/verify', authenticateToken, otpRateLimiter, AuthController.confirmMobileVerification);
 router.post(['/kyc/verify', '/kyc'], authenticateToken, AuthController.submitKyc);
 
 // Google Play Account Deletion Policy Compliance Endpoints

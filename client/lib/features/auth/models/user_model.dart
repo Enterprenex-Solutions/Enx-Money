@@ -13,6 +13,7 @@ class UserModel {
   final String? accessToken;
   final String status;
   final bool isEmailVerified;
+  final bool isMobileVerified;
 
   const UserModel({
     required this.id,
@@ -27,6 +28,7 @@ class UserModel {
     this.accessToken,
     this.status = 'ACTIVE',
     this.isEmailVerified = true,
+    this.isMobileVerified = false,
   });
 
   factory UserModel.fromJson(Map<String, dynamic> json, {String? token}) {
@@ -41,6 +43,7 @@ class UserModel {
       mobileNumber: json['phone'] as String? ?? json['mobileNumber'] as String?,
       status: json['status'] as String? ?? 'ACTIVE',
       isEmailVerified: json['isEmailVerified'] as bool? ?? json['is_email_verified'] as bool? ?? true,
+      isMobileVerified: json['isMobileVerified'] == true,
       kycStatus: json['kycStatus'] as String? ?? 'VERIFIED (TIER 3)',
       enxScore: json['enxScore'] as int? ?? 842,
       hasPinSet: json['hasPinSet'] as bool? ?? true,
@@ -58,6 +61,7 @@ class UserModel {
       'mobileNumber': mobileNumber,
       'status': status,
       'isEmailVerified': isEmailVerified,
+      'isMobileVerified': isMobileVerified,
       'kycStatus': kycStatus,
       'enxScore': enxScore,
       'hasPinSet': hasPinSet,
@@ -80,6 +84,7 @@ class UserModel {
     String? accessToken,
     String? status,
     bool? isEmailVerified,
+    bool? isMobileVerified,
   }) {
     return UserModel(
       id: id ?? this.id,
@@ -94,6 +99,7 @@ class UserModel {
       accessToken: accessToken ?? this.accessToken,
       status: status ?? this.status,
       isEmailVerified: isEmailVerified ?? this.isEmailVerified,
+      isMobileVerified: isMobileVerified ?? this.isMobileVerified,
     );
   }
 }

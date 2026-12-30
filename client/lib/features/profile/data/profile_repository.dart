@@ -70,6 +70,7 @@ class ProfileRepository extends ChangeNotifier {
           ? user.mobileNumber!
           : _profile.mobileNumber,
       isEmailVerified: isVerified,
+      isMobileVerified: user.isMobileVerified == true,
       kycTier: isVerified ? 'VERIFIED' : 'NOT VERIFIED',
     );
     _persist();
