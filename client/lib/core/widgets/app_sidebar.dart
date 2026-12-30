@@ -360,7 +360,9 @@ class _AppSidebarState extends State<AppSidebar> {
                       decoration: BoxDecoration(
                         color: isSelected
                             ? AppColors.primaryGreen.withValues(alpha: 0.15)
-                            : (isHovered ? const Color(0xFF1C2436) : Colors.transparent),
+                            : (isHovered
+                                ? (isDark ? const Color(0xFF1C2436) : const Color(0xFFE5E7EB))
+                                : Colors.transparent),
                         borderRadius: BorderRadius.circular(10),
                         border: isSelected
                             ? Border.all(color: AppColors.primaryGreen.withValues(alpha: 0.4))
