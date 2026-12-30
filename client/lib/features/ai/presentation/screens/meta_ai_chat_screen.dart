@@ -435,7 +435,7 @@ class _MetaAiChatScreenState extends State<MetaAiChatScreen> {
                     return ActionChip(
                       backgroundColor: cardBg,
                       side: BorderSide(
-                        color: isDark ? AppColors.border : AppColors.brandBorder,
+                        color: isDark ? AppColors.darkBorder : AppColors.brandBorder,
                       ),
                       label: Text(
                         suggestions[i],
@@ -526,7 +526,7 @@ class _MetaAiChatScreenState extends State<MetaAiChatScreen> {
                       color: isDark ? const Color(0xFF1E293B) : Colors.white,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: isDark ? AppColors.border : AppColors.brandBorder,
+                        color: isDark ? AppColors.darkBorder : AppColors.brandBorder,
                       ),
                     ),
                     child: Row(
@@ -636,7 +636,7 @@ class _MetaAiChatScreenState extends State<MetaAiChatScreen> {
                 border: Border.all(
                   color: msg.isError
                       ? AppColors.error.withValues(alpha: 0.3)
-                      : (isDark ? AppColors.border : AppColors.brandBorder),
+                      : (isDark ? AppColors.darkBorder : AppColors.brandBorder),
                 ),
               ),
               child: Column(
@@ -766,7 +766,7 @@ class _MetaAiChatScreenState extends State<MetaAiChatScreen> {
               color: isDark ? const Color(0xFF1E293B) : Colors.white,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: isDark ? AppColors.border : AppColors.brandBorder,
+                color: isDark ? AppColors.darkBorder : AppColors.brandBorder,
               ),
             ),
             child: Row(
@@ -808,7 +808,7 @@ class _MetaAiChatScreenState extends State<MetaAiChatScreen> {
         ],
         border: Border(
           top: BorderSide(
-            color: isDark ? AppColors.border : AppColors.brandBorder,
+            color: isDark ? AppColors.darkBorder : AppColors.brandBorder,
           ),
         ),
       ),

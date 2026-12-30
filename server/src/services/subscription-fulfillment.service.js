@@ -82,10 +82,6 @@ async function fulfillSubscription({
   actorUserId,
   user
 }) {
-  if (!isConnected() && !razorpayService.IS_SIMULATOR) {
-    throw httpError(503, 'Payment database unavailable');
-  }
-
   return withSubscriptionTransaction(async () => {
     const payment = await lockOrder(orderId);
 

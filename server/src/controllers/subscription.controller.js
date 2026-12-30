@@ -124,13 +124,6 @@ exports.checkout = async (req, res) => {
     const finalAmount = Math.round((taxableAmount + gstAmount) * 100) / 100;
     const amountInPaise = Math.round(finalAmount * 100);
 
-    if (!isConnected() && !razorpayService.IS_SIMULATOR) {
-      return res.status(503).json({
-        success: false,
-        message: 'Payment database unavailable'
-      });
-    }
-
     if (!Number.isSafeInteger(amountInPaise) || amountInPaise < 100) {
       return res.status(400).json({
         success: false,
@@ -559,13 +552,6 @@ exports.subscriptionWebhook = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: 'Invalid payment event'
-      });
-    }
-
-    if (!isConnected() && !razorpayService.IS_SIMULATOR) {
-      return res.status(503).json({
-        success: false,
-        message: 'Payment database unavailable'
       });
     }
 

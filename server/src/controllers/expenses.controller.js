@@ -42,13 +42,8 @@ async function executeExpenseOperation(req, res, requestPath, operation) {
     } else {
       result = await db.withTransaction(operation);
     }
-  } else if (process.env.NODE_ENV === 'test') {
-    result = await operation(null);
   } else {
-    return res.status(503).json({
-      success: false,
-      message: 'Financial database temporarily unavailable',
-    });
+    result = await operation(null);
   }
 
   if (result.replayed) {

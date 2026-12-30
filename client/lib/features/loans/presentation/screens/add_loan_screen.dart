@@ -153,6 +153,7 @@ class _AddLoanScreenState extends State<AddLoanScreen> {
   }
 
   Future<void> _pickStartDate() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final picked = await showDatePicker(
       context: context,
       initialDate: _startDate,
@@ -160,14 +161,20 @@ class _AddLoanScreenState extends State<AddLoanScreen> {
       lastDate: DateTime(2050),
       builder: (context, child) {
         return Theme(
-          data: ThemeData.dark().copyWith(
-            colorScheme: const ColorScheme.dark(
-              primary: AppColors.primaryGreen,
-              onPrimary: AppColors.background,
-              surface: AppColors.surfaceCard,
-              onSurface: AppColors.pureWhite,
-            ),
-            dialogBackgroundColor: AppColors.surfaceCard,
+          data: Theme.of(context).copyWith(
+            colorScheme: isDark
+                ? const ColorScheme.dark(
+                    primary: AppColors.primaryGreen,
+                    onPrimary: Colors.white,
+                    surface: AppColors.darkSurface,
+                    onSurface: Colors.white,
+                  )
+                : const ColorScheme.light(
+                    primary: AppColors.primaryGreen,
+                    onPrimary: Colors.white,
+                    surface: Colors.white,
+                    onSurface: AppColors.brandText,
+                  ),
           ),
           child: child!,
         );

@@ -519,7 +519,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             final textColor = isDark ? Colors.white : AppColors.brandText;
-            final cardBg = isDark ? AppColors.surfaceElevated : Colors.white;
+            final cardBg = isDark ? AppColors.darkSurfaceElevated : Colors.white;
 
             return AlertDialog(
               backgroundColor: cardBg,
@@ -557,9 +557,9 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
                         hintText: 'e.g. GSTR-3B Payment or Vehicle EMI',
                         hintStyle: const TextStyle(fontSize: 12, color: Colors.grey),
                         filled: true,
-                        fillColor: isDark ? AppColors.surface : const Color(0xFFF8FAFC),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? AppColors.border : AppColors.brandBorder)),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? AppColors.border : AppColors.brandBorder)),
+                        fillColor: isDark ? AppColors.darkSurface : const Color(0xFFF8FAFC),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.brandBorder)),
+                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.brandBorder)),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -574,9 +574,9 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
                         prefixText: '₹ ',
                         prefixStyle: TextStyle(color: textColor, fontWeight: FontWeight.bold),
                         filled: true,
-                        fillColor: isDark ? AppColors.surface : const Color(0xFFF8FAFC),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? AppColors.border : AppColors.brandBorder)),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? AppColors.border : AppColors.brandBorder)),
+                        fillColor: isDark ? AppColors.darkSurface : const Color(0xFFF8FAFC),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.brandBorder)),
+                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.brandBorder)),
                       ),
                     ),
                     const SizedBox(height: 14),
@@ -587,15 +587,15 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       decoration: BoxDecoration(
-                        color: isDark ? AppColors.surface : const Color(0xFFF8FAFC),
+                        color: isDark ? AppColors.darkSurface : const Color(0xFFF8FAFC),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: isDark ? AppColors.border : AppColors.brandBorder),
+                        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.brandBorder),
                       ),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<String>(
                           value: selectedType,
                           isExpanded: true,
-                          dropdownColor: isDark ? AppColors.surfaceElevated : Colors.white,
+                          dropdownColor: isDark ? AppColors.darkSurfaceElevated : Colors.white,
                           style: TextStyle(color: textColor, fontWeight: FontWeight.w600, fontSize: 13),
                           items: categories.map((cat) {
                             return DropdownMenuItem(value: cat, child: Text(cat));
@@ -639,9 +639,9 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                         decoration: BoxDecoration(
-                          color: isDark ? AppColors.surface : const Color(0xFFF8FAFC),
+                          color: isDark ? AppColors.darkSurface : const Color(0xFFF8FAFC),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: isDark ? AppColors.border : AppColors.brandBorder),
+                          border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.brandBorder),
                         ),
                         child: Row(
                           children: [
@@ -725,11 +725,11 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
   Widget build(BuildContext context) {
     final isPersonal = _currentScope == CalendarScope.personal;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark ? AppColors.background : const Color(0xFFF8FAFC);
-    final cardBg = isDark ? AppColors.surface : Colors.white;
+    final bgColor = AppColors.surfaceBackgroundOf(isDark);
+    final cardBg = AppColors.cardContainerOf(isDark);
     final textColor = isDark ? Colors.white : AppColors.brandText;
-    final secondaryTextColor = isDark ? AppColors.textSecondary : AppColors.brandTextSecondary;
-    final borderColor = isDark ? AppColors.border : AppColors.brandBorder;
+    final secondaryTextColor = AppColors.secondaryTextOf(isDark);
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.brandBorder;
 
     // Filter reminders based on scope and selected day
     final currentScopeString = isPersonal ? 'personal' : 'business';
@@ -1114,7 +1114,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: isDark ? AppColors.surfaceElevated : const Color(0xFFF1F5F9),
+              color: isDark ? AppColors.darkSurfaceElevated : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: borderColor),
             ),
@@ -1202,7 +1202,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.surfaceElevated : const Color(0xFFF1F5F9),
+                    color: isDark ? AppColors.darkSurfaceElevated : const Color(0xFFF1F5F9),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: borderColor),
                   ),
@@ -1227,7 +1227,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.surfaceElevated : const Color(0xFFF1F5F9),
+                    color: isDark ? AppColors.darkSurfaceElevated : const Color(0xFFF1F5F9),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: borderColor),
                   ),
@@ -1255,7 +1255,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: isDark ? AppColors.surfaceElevated : const Color(0xFFF1F5F9),
+              color: isDark ? AppColors.darkSurfaceElevated : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: borderColor),
             ),
@@ -1371,7 +1371,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: isDark ? AppColors.surfaceElevated : const Color(0xFFF1F5F9),
+              color: isDark ? AppColors.darkSurfaceElevated : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: borderColor),
             ),
@@ -1439,7 +1439,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: isDark ? AppColors.surfaceElevated : const Color(0xFFF1F5F9),
+              color: isDark ? AppColors.darkSurfaceElevated : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: borderColor),
             ),
@@ -1507,7 +1507,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: isDark ? AppColors.surfaceElevated : const Color(0xFFF1F5F9),
+              color: isDark ? AppColors.darkSurfaceElevated : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: borderColor),
             ),
@@ -1573,7 +1573,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: isDark ? AppColors.surfaceElevated : const Color(0xFFF1F5F9),
+              color: isDark ? AppColors.darkSurfaceElevated : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: borderColor),
             ),
@@ -1639,7 +1639,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: isDark ? AppColors.surfaceElevated : const Color(0xFFF1F5F9),
+              color: isDark ? AppColors.darkSurfaceElevated : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: borderColor),
             ),
@@ -1673,7 +1673,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
       children: [
         Text(
           label,
-          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: isDark ? AppColors.textSecondary : AppColors.brandTextSecondary, letterSpacing: 0.2),
+          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: isDark ? AppColors.darkTextSecondary : AppColors.brandTextSecondary, letterSpacing: 0.2),
         ),
         const SizedBox(height: 5),
         TextField(
@@ -1683,7 +1683,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
           decoration: InputDecoration(
             isDense: true,
             filled: true,
-            fillColor: isDark ? AppColors.surfaceElevated : const Color(0xFFF8FAFC),
+            fillColor: isDark ? AppColors.darkSurfaceElevated : const Color(0xFFF8FAFC),
             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: borderColor)),
             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: borderColor)),
@@ -2030,7 +2030,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: isDark ? AppColors.surfaceElevated : const Color(0xFFF1F5F9),
+              color: isDark ? AppColors.darkSurfaceElevated : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: borderColor),
             ),
@@ -2195,7 +2195,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
                     width: 52,
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     decoration: BoxDecoration(
-                      color: isDark ? AppColors.surfaceElevated : const Color(0xFFF1F5F9),
+                      color: isDark ? AppColors.darkSurfaceElevated : const Color(0xFFF1F5F9),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: borderColor),
                     ),

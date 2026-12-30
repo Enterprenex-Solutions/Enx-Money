@@ -431,8 +431,8 @@ class _ManageUpiHandlesScreenState extends State<ManageUpiHandlesScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = ThemeController().isDarkTheme(context);
-    final bg = isDark ? AppColors.background : const Color(0xFFF8FAFC);
-    final cardBg = isDark ? AppColors.surface : Colors.white;
+    final bg = isDark ? AppColors.darkBackground : const Color(0xFFF8FAFC);
+    final cardBg = isDark ? AppColors.darkSurface : Colors.white;
     final text = isDark ? Colors.white : const Color(0xFF0F172A);
     final sub = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
     final border = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);

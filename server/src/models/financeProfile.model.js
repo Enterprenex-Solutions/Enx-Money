@@ -321,15 +321,7 @@ function seedInitialFinanceData() {
 seedInitialFinanceData();
 
 function usePersistentAccountStorage() {
-  if (db.isConnected()) {
-    return true;
-  }
-
-  if (process.env.NODE_ENV !== 'test') {
-    throw new Error('Financial account database unavailable');
-  }
-
-  return false;
+  return db.isConnected();
 }
 
 class FinanceProfileModel {

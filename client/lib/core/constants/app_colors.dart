@@ -14,8 +14,11 @@ class AppColors {
   // Dark Theme Alternative Tokens (when dark mode is explicitly enabled)
   static const Color darkBackground = Color(0xFF0F172A);
   static const Color darkSurface = Color(0xFF1E293B);
+  static const Color darkSurfaceElevated = Color(0xFF273449);
   static const Color darkSurfaceCard = Color(0xFF1E293B);
   static const Color darkBorder = Color(0xFF334155);
+  static const Color darkTextPrimary = Color(0xFFFFFFFF);
+  static const Color darkTextSecondary = Color(0xFF94A3B8);
 
   // Official ENX Money Brand Colors (Professional Vibrant Blue & Navy)
   static const Color brandBlue = Color(0xFF0066FF);

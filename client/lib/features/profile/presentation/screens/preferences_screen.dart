@@ -179,9 +179,10 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
         final profile = _repo.profile;
         final currentLang = LocaleController().currentLanguageName;
         final isDark = Theme.of(context).brightness == Brightness.dark;
-        final bgColor = isDark ? AppColors.background : AppColors.brandBackground;
-        final textColor = isDark ? Colors.white : AppColors.brandNavy;
-        final subtextColor = isDark ? AppColors.textSecondary : AppColors.brandTextSecondary;
+        final bgColor = AppColors.surfaceBackgroundOf(isDark);
+        final textColor = AppColors.primaryTextOf(isDark);
+        final subtextColor = AppColors.secondaryTextOf(isDark);
+        final labelColor = isDark ? const Color(0xFF94A3B8) : AppColors.textTertiary;
 
         return Scaffold(
           backgroundColor: bgColor,
@@ -212,7 +213,7 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
                     'THEME & APPEARANCE',
                     style: AppTypography.labelSmall.copyWith(
                       letterSpacing: 1.2,
-                      color: AppColors.textTertiary,
+                      color: labelColor,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -263,7 +264,7 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
                         ),
                         Icon(
                           Icons.chevron_right_rounded,
-                          color: isDark ? AppColors.textTertiary : AppColors.brandTextMuted,
+                          color: isDark ? const Color(0xFF94A3B8) : AppColors.brandTextMuted,
                         ),
                       ],
                     ),
@@ -276,7 +277,7 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
                     context.tr('notification_preferences'),
                     style: AppTypography.labelSmall.copyWith(
                       letterSpacing: 1.2,
-                      color: AppColors.textTertiary,
+                      color: labelColor,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -328,7 +329,7 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
                     context.tr('regional_and_language'),
                     style: AppTypography.labelSmall.copyWith(
                       letterSpacing: 1.2,
-                      color: AppColors.textTertiary,
+                      color: labelColor,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -372,9 +373,9 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                           decoration: BoxDecoration(
-                            color: isDark ? AppColors.surfaceElevated : Colors.white,
+                            color: isDark ? AppColors.darkSurface : Colors.white,
                             borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
-                            border: Border.all(color: isDark ? AppColors.border : AppColors.brandBorder),
+                            border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.brandBorder),
                           ),
                           child: DropdownButtonHideUnderline(
                             child: DropdownButton<String>(
@@ -384,10 +385,10 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
                                       ? profile.selectedLanguage
                                       : _languages[0]),
                               isExpanded: true,
-                              dropdownColor: isDark ? AppColors.surfaceElevated : Colors.white,
+                              dropdownColor: isDark ? AppColors.darkSurface : Colors.white,
                               icon: Icon(
                                 Icons.keyboard_arrow_down_rounded,
-                                color: isDark ? AppColors.textTertiary : AppColors.brandTextMuted,
+                                color: isDark ? const Color(0xFF94A3B8) : AppColors.brandTextMuted,
                               ),
                               items: _languages.map((lang) {
                                 return DropdownMenuItem<String>(
@@ -468,8 +469,8 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
             value: value,
             activeTrackColor: AppColors.primaryGreen.withValues(alpha: 0.3),
             activeColor: AppColors.primaryGreen,
-            inactiveThumbColor: isDark ? AppColors.textTertiary : const Color(0xFF94A3B8),
-            inactiveTrackColor: isDark ? AppColors.surfaceElevated : const Color(0xFFE2E8F0),
+            inactiveThumbColor: isDark ? const Color(0xFF94A3B8) : const Color(0xFF94A3B8),
+            inactiveTrackColor: isDark ? AppColors.darkBorder : const Color(0xFFE2E8F0),
             onChanged: onChanged,
           ),
         ],

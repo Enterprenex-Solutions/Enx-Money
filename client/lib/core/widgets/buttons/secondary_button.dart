@@ -26,8 +26,8 @@ class SecondaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final defaultBorder = isDark ? AppColors.border : const Color(0xFFCBD5E1);
-    final defaultText = isDark ? AppColors.textPrimary : const Color(0xFF0F172A);
+    final defaultBorder = isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1);
+    final defaultText = isDark ? Colors.white : const Color(0xFF0F172A);
 
     final borderCol = borderColor ?? defaultBorder;
     final textCol = textColor ?? defaultText;
