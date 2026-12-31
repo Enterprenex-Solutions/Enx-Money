@@ -450,24 +450,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
               // 5. Quick Actions Business Workflow
               _buildQuickActionsGrid(isDark),
 
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.bolt_rounded, color: AppColors.brandBlue),
-                    title: const Text('Bill Payments & Recharge', style: TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: const Text('Mobile, Electricity, Gas, FASTag & UPI'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const BbpsScreen(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+              const SizedBox(height: 16),
 
-              const SizedBox(height: 12),
+              // 5a. Dedicated Bills & Payments Section (separate from Quick Actions)
+              _buildBillsAndPaymentsSection(isDark),
+
+              const SizedBox(height: 14),
 
               // 5b. WhatsApp AI Assistant Banner
               _buildWhatsAppChatbotBanner(isDark),
@@ -1262,6 +1250,211 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ],
           ],
+        ),
+      ],
+    );
+  }
+
+  /// Dedicated Bills & Payments section (separate from Quick Actions)
+  Widget _buildBillsAndPaymentsSection(bool isDark) {
+    final surfaceBg = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final borderCol = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    final labelCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final textCol = isDark ? Colors.white : const Color(0xFF0F172A);
+
+    void openBbpsHub([String? categoryId]) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => BbpsScreen(initialCategoryId: categoryId),
+        ),
+      );
+    }
+
+    final row1 = [
+      _QuickAction(
+        icon: Icons.smartphone_rounded,
+        color: const Color(0xFF0066FF),
+        label: 'Mobile\nRecharge',
+        onTap: () => openBbpsHub('MOBILE_RECHARGE'),
+      ),
+      _QuickAction(
+        icon: Icons.bolt_rounded,
+        color: const Color(0xFFF59E0B),
+        label: 'Electricity',
+        onTap: () => openBbpsHub('ELECTRICITY'),
+      ),
+      _QuickAction(
+        icon: Icons.local_fire_department_rounded,
+        color: const Color(0xFFF97316),
+        label: 'LPG Gas',
+        onTap: () => openBbpsHub('LPG_GAS'),
+      ),
+      _QuickAction(
+        icon: Icons.tv_rounded,
+        color: const Color(0xFF6366F1),
+        label: 'DTH',
+        onTap: () => openBbpsHub('DTH'),
+      ),
+    ];
+
+    final row2 = [
+      _QuickAction(
+        icon: Icons.water_drop_rounded,
+        color: const Color(0xFF06B6D4),
+        label: 'Water\nBill',
+        onTap: () => openBbpsHub('WATER'),
+      ),
+      _QuickAction(
+        icon: Icons.wifi_rounded,
+        color: const Color(0xFF8B5CF6),
+        label: 'Broadband',
+        onTap: () => openBbpsHub('BROADBAND'),
+      ),
+      _QuickAction(
+        icon: Icons.directions_car_rounded,
+        color: const Color(0xFF10B981),
+        label: 'FASTag',
+        onTap: () => openBbpsHub('FASTAG'),
+      ),
+      _QuickAction(
+        icon: Icons.grid_view_rounded,
+        color: isDark ? const Color(0xFF60A5FA) : const Color(0xFF0F172A),
+        label: 'All Bills\n& More',
+        onTap: () => openBbpsHub(),
+      ),
+    ];
+
+    Widget buildBillItem(_QuickAction item) {
+      return Expanded(
+        child: InkWell(
+          onTap: item.onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: item.color.withValues(alpha: isDark ? 0.16 : 0.10),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(item.icon, color: item.color, size: 22),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  item.label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: textCol,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    height: 1.15,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                Text(
+                  'BILLS & PAYMENTS',
+                  style: TextStyle(
+                    color: labelCol,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.brandBlue.withValues(alpha: isDark ? 0.2 : 0.1),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Text(
+                    'BBPS • ₹0 Fee',
+                    style: TextStyle(
+                      color: AppColors.brandBlue,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            InkWell(
+              onTap: () => openBbpsHub(),
+              borderRadius: BorderRadius.circular(6),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'See All',
+                      style: TextStyle(
+                        color: AppColors.brandBlue,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    SizedBox(width: 2),
+                    Icon(Icons.chevron_right_rounded, color: AppColors.brandBlue, size: 16),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          decoration: BoxDecoration(
+            color: surfaceBg,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: borderCol),
+            boxShadow: [
+              BoxShadow(
+                color: isDark
+                    ? Colors.black.withValues(alpha: 0.2)
+                    : Colors.black.withValues(alpha: 0.03),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: Column(
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: row1.map(buildBillItem).toList(),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: row2.map(buildBillItem).toList(),
+                ),
+              ],
+            ),
+          ),
         ),
       ],
     );
