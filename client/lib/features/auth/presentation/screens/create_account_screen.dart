@@ -183,12 +183,10 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   }
 
   void _onContinue() async {
-    if (!_validate() || _isLoading) return;
+    if (_isLoading || _isSendingEmailOtp || !_validate()) return;
 
     if (!_isEmailVerified || _emailVerificationProof == null) {
-      setState(() {
-        _emailError = 'Please verify your email address.';
-      });
+    await _verifyEmailInline(registerAfter: true);
       return;
     }
 
@@ -242,7 +240,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     }
   }
 
-  Future<void> _verifyEmailInline() async {
+  Future<void> _verifyEmailInline({bool registerAfter = false}) async {
     if (!_agreedToTerms) {
       setState(() => _termsError = 'Please agree to the Terms & Conditions and Privacy Policy before verifying email');
       ScaffoldMessenger.of(context).showSnackBar(
@@ -267,13 +265,14 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     });
 
     try {
-      await _authRepo.checkAccountAvailability(email: email);
+      await _authRepo.checkAccountAvailability( email: email, phone: registerAfter ? _mobileController.text.trim() : null, );
       await _authRepo.sendOtp(email, purpose: 'REGISTRATION');
       if (!mounted) return;
       setState(() => _isSendingEmailOtp = false);
       _showInlineOtpDialog(
         identifier: email,
         isEmail: true,
+        registerAfter: registerAfter,
       );
     } catch (e) {
       if (!mounted) return;
@@ -284,7 +283,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     }
   }
 
-  void _showInlineOtpDialog({required String identifier, required bool isEmail}) {
+  void _showInlineOtpDialog({required String identifier, required bool isEmail, bool registerAfter = false}) {
     final otpController = TextEditingController();
     String? modalError;
     bool isVerifying = false;
@@ -393,6 +392,10 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                               _verifiedEmail = requestedIdentifier;
                             }
                           });
+                          if (registerAfter) {
+                            _onContinue();
+                            return;
+                          }
                           ScaffoldMessenger.of(this.context).showSnackBar(
                             SnackBar(
                               backgroundColor: AppColors.surfaceElevated,

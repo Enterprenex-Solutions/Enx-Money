@@ -140,7 +140,7 @@ class SmsService {
                   ) {
                     resolve(parsed);
                   } else {
-                    reject(new Error('Fast2SMS rejected request'));
+                    reject(new Error(`Fast2SMS ${parsed.status_code || res.statusCode}: ${parsed.message}`));;
                   }
                 } catch {
                   reject(new Error('Invalid Fast2SMS response'));
@@ -160,7 +160,7 @@ class SmsService {
         console.log('[SMS Service] Fast2SMS request accepted');
         return { success: true, provider: 'FAST2SMS', phone: formattedPhone };
       } catch (f2sError) {
-        console.warn(`[SMS Service Warning] Fast2SMS dispatch failed`);
+        console.warn(`[SMS Service Warning] Fast2SMS dispatch failed: ${f2sError.message}`);
       }
     }
 
@@ -313,6 +313,12 @@ class SmsService {
       } catch (gwErr) {
         console.warn(`[SMS Service Warning] Gateway dispatch failed`);
       }
+    }
+
+    // Local testing only for displaying it in the terminal
+    if (process.env.NODE_ENV !== 'production' && config.NODE_ENV === 'development' && process.env.SMS_DEV_CONSOLE === 'true') {
+      console.log(`[SMS DEV] Code for ${maskedPhone}: ${otp}`);
+      return { success: true, provider: 'DEV_CONSOLE', phone: formattedPhone };
     }
 
     return {

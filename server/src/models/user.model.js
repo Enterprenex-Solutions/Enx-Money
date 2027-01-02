@@ -161,6 +161,7 @@ class UserModel {
       return user;
     }
 
+    const mobileVerified = Boolean(mobileProof?.jti);
     const id = generateUuid();
     const connection = await db.getPool().getConnection();
     let reusable = true;
@@ -180,7 +181,7 @@ class UserModel {
         try {
           await connection.execute(
             `INSERT INTO registration_proof_usage
-             (proof_id, expires_at) VALUES (?, ?)`,
+            (proof_id, expires_at) VALUES (?, ?)`,
             [proof.jti, new Date(proof.exp * 1000)]
           );
         } catch (err) {

@@ -154,6 +154,8 @@ class ApiConfig {
   static const String changePassword = '/auth/change-password';
   static const String verifyPassword = '/auth/verify-password';
   static const String getMe = '/auth/me';
+  static const String mobileSendCode = '/auth/mobile/send-code';
+  static const String mobileVerify = '/auth/mobile/verify';
   static const String userProfile = getMe;
   static const String kycStatus = '/finance/kyc/status';
   static const String logout = '/auth/logout';

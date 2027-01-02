@@ -2,6 +2,10 @@ const request = require('supertest');
 const app = require('../src/app');
 const KycRecordModel = require('../src/models/kycRecord.model');
 const KycProviderService = require('../src/services/kycProvider.service');
+const TokenService = require('../src/services/token.service');
+
+const bearer = (id, role = 'user') =>
+  `Bearer ${TokenService.signAccessToken({ id, role, name: id, email: `${id}@example.com` })}`;
 
 describe('Real Production-Ready KYC Verification Flow', () => {
   beforeEach(() => {
@@ -10,7 +14,7 @@ describe('Real Production-Ready KYC Verification Flow', () => {
 
   describe('1. GET /api/kyc/status', () => {
     it('returns default NOT_VERIFIED status for a new user without hardcoding', async () => {
-      const res = await request(app).get('/api/kyc/status?userId=test_user_101');
+      const res = await request(app).get('/api/kyc/status').set('Authorization', bearer('test_user_101'));
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data.kycStatus).toBe('NOT_VERIFIED');
@@ -25,7 +29,8 @@ describe('Real Production-Ready KYC Verification Flow', () => {
     it('initiates an authorized KYC session and returns valid state and session info', async () => {
       const res = await request(app)
         .post('/api/kyc/start')
-        .send({ userId: 'test_user_101' });
+        .set('Authorization', bearer('test_user_101'))
+        .send({});
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
@@ -49,7 +54,8 @@ describe('Real Production-Ready KYC Verification Flow', () => {
 
       const res = await request(app)
         .post('/api/kyc/start')
-        .send({ userId: 'verified_user_99' });
+        .set('Authorization', bearer('verified_user_99'))
+        .send({});
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
@@ -133,6 +139,7 @@ describe('Real Production-Ready KYC Verification Flow', () => {
     it('validates 12-digit Aadhaar format', async () => {
       const res = await request(app)
         .post('/api/kyc/aadhaar/start')
+        .set('Authorization', bearer('kyc_user'))
         .send({ aadhaarNumber: '1234' });
 
       expect(res.status).toBe(400);
@@ -142,6 +149,7 @@ describe('Real Production-Ready KYC Verification Flow', () => {
     it('handles missing provider credentials safely without fake success', async () => {
       const res = await request(app)
         .post('/api/kyc/aadhaar/start')
+        .set('Authorization', bearer('kyc_user'))
         .send({ aadhaarNumber: '123456789012' });
 
       // When Setu keys are not set, it must return 503 with exact missing requirements
@@ -160,6 +168,7 @@ describe('Real Production-Ready KYC Verification Flow', () => {
 
       const res = await request(app)
         .post('/api/kyc/aadhaar/verify')
+        .set('Authorization', bearer('kyc_user'))
         .send({ requestId: 'req_valid_123', otp: '456789' });
 
       expect(res.status).toBe(200);
@@ -174,6 +183,7 @@ describe('Real Production-Ready KYC Verification Flow', () => {
     it('validates PAN alphanumeric format', async () => {
       const res = await request(app)
         .post('/api/kyc/pan/verify')
+        .set('Authorization', bearer('kyc_user'))
         .send({ panNumber: 'INVALID_PAN' });
 
       expect(res.status).toBe(400);
@@ -183,6 +193,7 @@ describe('Real Production-Ready KYC Verification Flow', () => {
     it('returns structured provider missing error if PAN API keys are absent', async () => {
       const res = await request(app)
         .post('/api/kyc/pan/verify')
+        .set('Authorization', bearer('kyc_user'))
         .send({ panNumber: 'ABCDE1234F' });
 
       expect(res.status).toBe(503);
@@ -201,6 +212,7 @@ describe('Real Production-Ready KYC Verification Flow', () => {
 
       const res = await request(app)
         .post('/api/kyc/pan/verify')
+        .set('Authorization', bearer('kyc_user'))
         .send({ panNumber: 'ABCDE1234F', fullName: 'Sunil Verma' });
 
       expect(res.status).toBe(200);
@@ -212,7 +224,7 @@ describe('Real Production-Ready KYC Verification Flow', () => {
 
   describe('6. GET /api/kyc/documents', () => {
     it('returns empty documents list when no documents verified', async () => {
-      const res = await request(app).get('/api/kyc/documents?userId=new_user_doc');
+      const res = await request(app).get('/api/kyc/documents').set('Authorization', bearer('new_user_doc'));
       expect(res.status).toBe(200);
       expect(res.body.data.documents).toEqual([]);
       expect(res.body.data.totalVerified).toBe(0);
@@ -228,7 +240,7 @@ describe('Real Production-Ready KYC Verification Flow', () => {
         panLast4: '8888',
       });
 
-      const res = await request(app).get('/api/kyc/documents?userId=doc_user_1');
+      const res = await request(app).get('/api/kyc/documents').set('Authorization', bearer('doc_user_1'));
       expect(res.status).toBe(200);
       expect(res.body.data.totalVerified).toBe(3);
       expect(res.body.data.documents.some((d) => d.type === 'AADHAAR')).toBe(true);
@@ -253,6 +265,7 @@ describe('Real Production-Ready KYC Verification Flow', () => {
     it('initiates Aadhaar OTP with 12-digit number and returns sandbox OTP', async () => {
       const res = await request(app)
         .post('/api/kyc/aadhaar/start')
+        .set('Authorization', bearer('kyc_user'))
         .send({ aadhaarNumber: '779875684159' });
 
       expect(res.status).toBe(200);
@@ -265,10 +278,12 @@ describe('Real Production-Ready KYC Verification Flow', () => {
     it('verifies Aadhaar with test OTP 123456', async () => {
       const startRes = await request(app)
         .post('/api/kyc/aadhaar/start')
+        .set('Authorization', bearer('kyc_user'))
         .send({ aadhaarNumber: '779875684159' });
 
       const verifyRes = await request(app)
         .post('/api/kyc/aadhaar/verify')
+        .set('Authorization', bearer('kyc_user'))
         .send({ requestId: startRes.body.data.requestId, otp: '123456' });
 
       expect(verifyRes.status).toBe(200);
@@ -279,6 +294,7 @@ describe('Real Production-Ready KYC Verification Flow', () => {
     it('verifies valid PAN ABCDE1234A in sandbox mode', async () => {
       const res = await request(app)
         .post('/api/kyc/pan/verify')
+        .set('Authorization', bearer('kyc_user'))
         .send({ panNumber: 'ABCDE1234A', fullName: 'Revanth' });
 
       expect(res.status).toBe(200);
@@ -289,6 +305,7 @@ describe('Real Production-Ready KYC Verification Flow', () => {
     it('rejects invalid PAN ABCDE1234B in sandbox mode', async () => {
       const res = await request(app)
         .post('/api/kyc/pan/verify')
+        .set('Authorization', bearer('kyc_user'))
         .send({ panNumber: 'ABCDE1234B' });
 
       expect(res.status).toBe(400);
@@ -301,7 +318,8 @@ describe('Real Production-Ready KYC Verification Flow', () => {
     it('validates PAN alphanumeric format on manual submission', async () => {
       const res = await request(app)
         .post('/api/kyc/submit-manual')
-        .send({ userId: 'merchant_101', panNumber: 'BADPAN' });
+        .set('Authorization', bearer('merchant_101'))
+        .send({ panNumber: 'BADPAN' });
 
       expect(res.status).toBe(400);
       expect(res.body.success).toBe(false);
@@ -311,8 +329,8 @@ describe('Real Production-Ready KYC Verification Flow', () => {
     it('successfully submits manual KYC with valid PAN and provides provisional Tier-1 access', async () => {
       const res = await request(app)
         .post('/api/kyc/submit-manual')
+        .set('Authorization', bearer('merchant_102'))
         .send({
-          userId: 'merchant_102',
           panNumber: 'ABCDE1234F',
           businessName: 'Krishna General Store',
           applicantName: 'Krishna Sharma',
@@ -333,15 +351,17 @@ describe('Real Production-Ready KYC Verification Flow', () => {
       // First submit
       await request(app)
         .post('/api/kyc/submit-manual')
+        .set('Authorization', bearer('merchant_103'))
         .send({
-          userId: 'merchant_103',
           panNumber: 'HFQPP5773D',
           businessName: 'Rohit Enterprises',
           applicantName: 'Rohit Samadhan Pawar',
         });
 
       // Admin gets list
-      const listRes = await request(app).get('/api/kyc/admin/requests');
+      const listRes = await request(app)
+        .get('/api/kyc/admin/requests')
+        .set('Authorization', bearer('kyc_admin', 'admin'));
       expect(listRes.status).toBe(200);
       expect(listRes.body.success).toBe(true);
       expect(listRes.body.summary.pending).toBeGreaterThanOrEqual(1);
@@ -349,6 +369,7 @@ describe('Real Production-Ready KYC Verification Flow', () => {
       // Admin approves
       const approveRes = await request(app)
         .post('/api/kyc/admin/approve')
+        .set('Authorization', bearer('kyc_admin', 'admin'))
         .send({ userId: 'merchant_103' });
 
       expect(approveRes.status).toBe(200);
@@ -360,8 +381,8 @@ describe('Real Production-Ready KYC Verification Flow', () => {
     it('allows admin to reject with reason and auto-approve all', async () => {
       await request(app)
         .post('/api/kyc/submit-manual')
+        .set('Authorization', bearer('merchant_104'))
         .send({
-          userId: 'merchant_104',
           panNumber: 'XYZAB5678C',
           businessName: 'Test Kirana',
         });
@@ -369,6 +390,7 @@ describe('Real Production-Ready KYC Verification Flow', () => {
       // Reject
       const rejectRes = await request(app)
         .post('/api/kyc/admin/reject')
+        .set('Authorization', bearer('kyc_admin', 'admin'))
         .send({ userId: 'merchant_104', reason: 'Photo blurred' });
 
       expect(rejectRes.status).toBe(200);
@@ -378,14 +400,15 @@ describe('Real Production-Ready KYC Verification Flow', () => {
       // Submit another and auto-approve all
       await request(app)
         .post('/api/kyc/submit-manual')
+        .set('Authorization', bearer('merchant_105'))
         .send({
-          userId: 'merchant_105',
           panNumber: 'ABCDE9999Z',
           businessName: 'Speed Mart',
         });
 
       const autoRes = await request(app)
         .post('/api/kyc/admin/auto-approve-all')
+        .set('Authorization', bearer('kyc_admin', 'admin'))
         .send({});
 
       expect(autoRes.status).toBe(200);
@@ -393,5 +416,69 @@ describe('Real Production-Ready KYC Verification Flow', () => {
       expect(autoRes.body.approvedCount).toBeGreaterThanOrEqual(1);
     });
   });
-});
 
+  describe('9. Access control', () => {
+    const userRoutes = [
+      ['post', '/start'],
+      ['get', '/status'],
+      ['post', '/aadhaar/start'],
+      ['post', '/aadhaar/send-otp'],
+      ['post', '/aadhaar/verify'],
+      ['post', '/aadhaar/verify-otp'],
+      ['post', '/pan/verify'],
+      ['get', '/documents'],
+      ['post', '/submit-manual'],
+    ];
+    const adminRoutes = [
+      ['get', '/admin/requests'],
+      ['post', '/admin/approve'],
+      ['post', '/admin/reject'],
+      ['post', '/admin/auto-approve-all'],
+    ];
+
+    const submitVictim = () =>
+      KycRecordModel.submitManualKyc('victim_101', {
+        panNumber: 'ABCPE1234F',
+        applicantName: 'Victim',
+      });
+
+    it.each([...userRoutes, ...adminRoutes])('rejects %s %s without login', async (method, path) => {
+      submitVictim();
+      for (const prefix of ['/api/kyc', '/api/v1/kyc']) {
+        const res = await request(app)[method](`${prefix}${path}?userId=victim_101`)
+          .send({ userId: 'victim_101', panNumber: 'ZZZPZ9999Z' });
+        expect(res.status).toBe(401);
+        expect(JSON.stringify(res.body)).not.toContain('ABCPE1234F');
+      }
+      const record = KycRecordModel.getRecord('victim_101');
+      expect(record.kycStatus).toBe('PENDING_REVIEW');
+      expect(record.fullPanStored).toBe('ABCPE1234F');
+    });
+
+    it.each(adminRoutes)('rejects %s %s for a normal user', async (method, path) => {
+      submitVictim();
+      const res = await request(app)[method](`/api/kyc${path}`)
+        .set('Authorization', bearer('attacker_1'))
+        .send({ userId: 'victim_101' });
+      expect(res.status).toBe(403);
+      expect(JSON.stringify(res.body)).not.toContain('ABCPE1234F');
+      expect(KycRecordModel.getRecord('victim_101').kycStatus).toBe('PENDING_REVIEW');
+    });
+
+    it('ignores a userId supplied by another logged-in user', async () => {
+      submitVictim();
+      const auth = bearer('attacker_1');
+      const status = await request(app).get('/api/kyc/status?userId=victim_101').set('Authorization', auth);
+      expect(status.status).toBe(200);
+      expect(status.body.data.userId).toBe('attacker_1');
+      expect(JSON.stringify(status.body)).not.toContain('ABCPE1234F');
+
+      const submit = await request(app)
+        .post('/api/kyc/submit-manual')
+        .set('Authorization', auth)
+        .send({ userId: 'victim_101', panNumber: 'ZZZPZ9999Z' });
+      expect(submit.body.data.userId).toBe('attacker_1');
+      expect(KycRecordModel.getRecord('victim_101').fullPanStored).toBe('ABCPE1234F');
+    });
+  });
+});

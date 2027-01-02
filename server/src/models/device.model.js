@@ -190,7 +190,7 @@ class DeviceModel {
    * Create an approval request for a new device attempt
    */
   static async createApprovalRequest({ userId, deviceId, deviceName, platform, ipAddress, verificationCode, expiresMinutes = 10 }) {
-    const id = `req_${generateUuid()}`;
+    const id = generateUuid();
     const now = new Date();
     const expiresAt = new Date(now.getTime() + expiresMinutes * 60 * 1000);
 
@@ -227,8 +227,8 @@ class DeviceModel {
           record.ip_address,
           record.verification_code,
           'PENDING',
-          record.expires_at.slice(0, 19).replace('T', ' '),
-          record.created_at.slice(0, 19).replace('T', ' '),
+          expiresAt,
+          now,
         ]
       );
     }
@@ -278,7 +278,7 @@ class DeviceModel {
     if (db.isConnected()) {
       const rows = await db.query(
         'SELECT * FROM device_approval_requests WHERE user_id = ? AND status = "PENDING" AND expires_at > ? ORDER BY created_at DESC',
-        [userId, now.toISOString().slice(0, 19).replace('T', ' ')]
+        [userId, now]
       );
       return rows.map((r) => this._formatRequest(r));
     }
