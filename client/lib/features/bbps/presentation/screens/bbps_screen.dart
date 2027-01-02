@@ -191,7 +191,9 @@ Color _statusColor(String status) {
 
 /// Complete PhonePe-style Bill Payments & Recharge Hub
 class BbpsScreen extends StatefulWidget {
-  const BbpsScreen({super.key});
+  final String? initialCategoryId;
+
+  const BbpsScreen({super.key, this.initialCategoryId});
 
   @override
   State<BbpsScreen> createState() => _BbpsScreenState();
@@ -211,6 +213,17 @@ class _BbpsScreenState extends State<BbpsScreen> {
   void initState() {
     super.initState();
     _loadHubData();
+    if (widget.initialCategoryId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        for (final cat in _kCategories) {
+          if (cat.id == widget.initialCategoryId) {
+            _openCategory(cat);
+            break;
+          }
+        }
+      });
+    }
   }
 
   @override
