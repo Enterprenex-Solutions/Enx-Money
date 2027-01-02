@@ -13,7 +13,7 @@ class KycController {
    */
   static async startKyc(req, res) {
     try {
-      const userId = req.user ? req.user.id : (req.body.userId || '1');
+      const userId = req.user.id;
       const record = KycRecordModel.getRecord(userId, req.user);
 
       // Check if already fully verified
@@ -184,7 +184,7 @@ class KycController {
    */
   static async getKycStatus(req, res) {
     try {
-      const userId = req.user ? req.user.id : (req.query.userId || '1');
+      const userId = req.user.id;
       const record = KycRecordModel.getRecord(userId, req.user);
       const isConfigured = KycProviderService.isDigilockerConfigured() || KycProviderService.isSetuConfigured();
 
@@ -231,7 +231,7 @@ class KycController {
         });
       }
 
-      const userId = req.user ? req.user.id : '1';
+      const userId = req.user.id;
       KycRecordModel.updateRecord(userId, {
         aadhaarStatus: 'OTP_SENT',
         maskedAadhaar: result.maskedAadhaar,
@@ -269,7 +269,7 @@ class KycController {
 
       const verified = await KycProviderService.verifyAadhaarOtp(targetId, otp);
 
-      const userId = req.user ? req.user.id : '1';
+      const userId = req.user.id;
       const record = KycRecordModel.getRecord(userId);
 
       const isFullyVerified = record.panStatus === 'VERIFIED';
@@ -311,7 +311,7 @@ class KycController {
         });
       }
 
-      const userId = req.user ? req.user.id : '1';
+      const userId = req.user.id;
       const record = KycRecordModel.getRecord(userId);
       const nameToMatch = fullName || record.verifiedName;
 
@@ -364,7 +364,7 @@ class KycController {
    */
   static async getDocuments(req, res) {
     try {
-      const userId = req.user ? req.user.id : (req.query.userId || req.body?.userId || '1');
+      const userId = req.user.id;
       const record = KycRecordModel.getRecord(userId);
 
       const docs = [];
@@ -470,7 +470,7 @@ class KycController {
    */
   static async submitManualKyc(req, res) {
     try {
-      const userId = req.user ? req.user.id : (req.body.userId || '1');
+      const userId = req.user.id;
       const { panNumber, businessName, applicantName, documentType, documentPhoto, phone } = req.body;
 
       if (!panNumber) {
@@ -569,7 +569,7 @@ class KycController {
         return res.status(400).json({ success: false, error: 'User ID is required' });
       }
 
-      const reviewer = req.user ? (req.user.name || req.user.email) : 'Compliance Admin';
+      const reviewer = req.user.name || req.user.email;
       const updated = KycRecordModel.reviewManualKyc(userId, {
         decision: 'APPROVE',
         reviewer,
@@ -596,7 +596,7 @@ class KycController {
         return res.status(400).json({ success: false, error: 'User ID is required' });
       }
 
-      const reviewer = req.user ? (req.user.name || req.user.email) : 'Compliance Admin';
+      const reviewer = req.user.name || req.user.email;
       const updated = KycRecordModel.reviewManualKyc(userId, {
         decision: 'REJECT',
         reason: reason || 'Document or PAN details mismatch',
